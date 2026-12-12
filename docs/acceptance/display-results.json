@@ -1,0 +1,27 @@
+{
+  "generatedAt": "2026-12-12T17:36:25.508Z",
+  "target": "next start (production build), local PGlite database, local auth",
+  "activities": 10000,
+  "relationships": 50000,
+  "dataDate": "2027-05-16",
+  "ms": {
+    "import inspect (upload + read)": 2816,
+    "import preview (validate + diff)": 3834,
+    "import commit": 18299,
+    "page /executive-summary (cold)": 2959,
+    "page /executive-summary (warm)": 2739,
+    "page /schedule-management (cold)": 2470,
+    "page /schedule-management (warm)": 2240,
+    "page /critical-path (cold)": 1324,
+    "page /critical-path (warm)": 1290,
+    "page /construction (cold)": 1404,
+    "page /construction (warm)": 1451,
+    "page /manpower (cold)": 1481,
+    "page /manpower (warm)": 1493,
+    "page /constraint-register (cold)": 1527,
+    "page /constraint-register (warm)": 1450,
+    "page /progress-reports (cold)": 4330,
+    "page /progress-reports (warm)": 4233,
+    "export activities (xlsx)": 2711
+  }
+}

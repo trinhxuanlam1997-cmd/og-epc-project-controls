@@ -1,0 +1,95 @@
+{
+  "generatedAt": "2026-12-12T17:33:40.532Z",
+  "app": "0.1.0",
+  "node": "v26.15.0",
+  "cpu": "Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz",
+  "cores": 8,
+  "memoryGB": 8,
+  "database": "PGlite (in-memory, single process)",
+  "results": [
+    {
+      "activities": 1000,
+      "relationships": 2500,
+      "fileKB": 177,
+      "ms": {
+        "excelRead": 280,
+        "validateAndDiff": 297,
+        "importCommit": 1510,
+        "importTotal": 2087,
+        "weightingSetup": 162,
+        "progressEngine": 67,
+        "dashboard": 192,
+        "cpmAnalysis": 115,
+        "weeklyReport": 308,
+        "excelExport": 234
+      },
+      "checks": {
+        "importedActivities": 1000,
+        "importedRelationships": 2500,
+        "importWarnings": 371,
+        "overallActualPct": 37.027,
+        "sCurvePoints": 57,
+        "cpmMessage": null,
+        "longestPathLength": 6,
+        "dataDate": "2026-05-27",
+        "exportKB": 108
+      }
+    },
+    {
+      "activities": 5000,
+      "relationships": 12500,
+      "fileKB": 838,
+      "ms": {
+        "excelRead": 1093,
+        "validateAndDiff": 1232,
+        "importCommit": 6597,
+        "importTotal": 8922,
+        "weightingSetup": 658,
+        "progressEngine": 315,
+        "dashboard": 1071,
+        "cpmAnalysis": 482,
+        "weeklyReport": 1629,
+        "excelExport": 1244
+      },
+      "checks": {
+        "importedActivities": 5000,
+        "importedRelationships": 12500,
+        "importWarnings": 1021,
+        "overallActualPct": 38.354,
+        "sCurvePoints": 94,
+        "cpmMessage": null,
+        "longestPathLength": 10,
+        "dataDate": "2026-09-08",
+        "exportKB": 501
+      }
+    },
+    {
+      "activities": 10000,
+      "relationships": 50000,
+      "fileKB": 2409,
+      "ms": {
+        "excelRead": 2821,
+        "validateAndDiff": 3520,
+        "importCommit": 18596,
+        "importTotal": 24937,
+        "weightingSetup": 1241,
+        "progressEngine": 623,
+        "dashboard": 3409,
+        "cpmAnalysis": 1191,
+        "weeklyReport": 4548,
+        "excelExport": 2719
+      },
+      "checks": {
+        "importedActivities": 10000,
+        "importedRelationships": 50000,
+        "importWarnings": 731,
+        "overallActualPct": 39.164,
+        "sCurvePoints": 184,
+        "cpmMessage": null,
+        "longestPathLength": 21,
+        "dataDate": "2027-05-16",
+        "exportKB": 990
+      }
+    }
+  ]
+}
