@@ -1,7 +1,7 @@
 import { unstable_rethrow } from "next/navigation";
 import { cache } from "react";
 import { getCurrentUser } from "@/lib/auth/current-user";
-import { getDatabase } from "@/lib/db";
+import { databaseKind, getDatabase } from "@/lib/db";
 import { reportingDatesFor } from "@/lib/domain/reporting-period";
 import {
   DATE_PARAM,
@@ -38,6 +38,8 @@ export const getProjectOptions = cache(async (): Promise<{ options: ProjectOptio
     return { options, source: "database" };
   } catch (error) {
     unstable_rethrow(error); // sign-in redirects are not database failures
+    // A real database (Supabase) never falls back to SAMPLE DATA: the failure must be visible.
+    if (databaseKind() === "postgres") throw error;
     console.error("Project options from the database failed; using SAMPLE DATA.", error);
     return { options: await sampleOptions(), source: "sample" };
   }
