@@ -50,14 +50,35 @@ function wrap(client: { query: pg.Pool["query"] | pg.PoolClient["query"] }): Que
   };
 }
 
+/**
+ * TLS settings for a connection string. Local / sslmode=disable → no TLS. Otherwise TLS without
+ * CA verification (the Supabase pooler chain is not in Node's default store). ssl* query parameters
+ * are removed: node-postgres lets them override the `ssl` option, and `sslmode=require` would then
+ * verify the chain and fail with "self-signed certificate in certificate chain".
+ */
+export function resolveConnection(connectionString: string): { connectionString: string; ssl: pg.PoolConfig["ssl"] } {
+  if (/localhost|127\.0\.0\.1/.test(connectionString) || /[?&]sslmode=disable\b/.test(connectionString)) {
+    return { connectionString, ssl: undefined };
+  }
+  let cleaned = connectionString;
+  try {
+    const url = new URL(connectionString);
+    for (const key of [...url.searchParams.keys()]) {
+      if (/^ssl/i.test(key) || key === "uselibpqcompat") url.searchParams.delete(key);
+    }
+    cleaned = url.toString();
+  } catch {
+    // Not a URL (e.g. key=value form): pass through unchanged.
+  }
+  return { connectionString: cleaned, ssl: { rejectUnauthorized: false } };
+}
+
 export function createPostgresDatabase(connectionString: string, options: { max?: number } = {}): Database & { end(): Promise<void> } {
   const pool = new pg.Pool({
-    connectionString,
+    ...resolveConnection(connectionString),
     max: options.max ?? Number(process.env.DATABASE_POOL_MAX ?? 5),
     idleTimeoutMillis: 10_000,
     connectionTimeoutMillis: 10_000,
-    // Supabase requires TLS; the pooler certificate chain is not in Node's default store.
-    ssl: /localhost|127\.0\.0\.1/.test(connectionString) || /sslmode=disable/.test(connectionString) ? undefined : { rejectUnauthorized: false },
   });
   const root = wrap(pool);
   return {

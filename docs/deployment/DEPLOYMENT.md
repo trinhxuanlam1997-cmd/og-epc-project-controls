@@ -141,7 +141,7 @@ Vercel → Project → Settings → Environment Variables, môi trường **Prod
 
 | Biến | Giá trị | Ghi chú |
 |---|---|---|
-| `DATABASE_URL` | Transaction pooler URI (port 6543) | **Server only**. Thêm `?sslmode=require` nếu chưa có |
+| `DATABASE_URL` | Transaction pooler URI (port 6543) | **Server only**. Dán nguyên chuỗi; app tự bật TLS (không cần `?sslmode=...`) |
 | `DATABASE_POOL_MAX` | `5` | Kết nối / instance serverless |
 | `NEXT_PUBLIC_SUPABASE_URL` | `https://<ref>.supabase.co` | Công khai (an toàn) |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon public key | Công khai (an toàn, RLS bảo vệ) |
