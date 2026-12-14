@@ -62,6 +62,7 @@ export default async function ScheduleManagementPage({ searchParams }: PageProps
               initialConfigs={loaded.configs}
               canEdit={loaded.page.project.canEdit}
               canApprove={loaded.page.project.canApprove}
+              hasActiveBaseline={loaded.page.project.activeBaseline !== null}
             />
           ) : (
             <ProgressAnalysisView data={loaded.page} />

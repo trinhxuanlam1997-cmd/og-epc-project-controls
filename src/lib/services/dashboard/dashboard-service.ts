@@ -7,6 +7,7 @@ import { withUserTransaction, type AppUser, type Database, type Queryable } from
 import { progressByKey } from "@/lib/domain/dashboard/breakdown";
 import { activityMatches, isFiltered, recordMatches, type DashboardFilter, type DimensionRecord } from "@/lib/domain/dashboard/filters";
 import { manpowerAt, manpowerHistogram, type ManpowerEntry, type ManpowerPoint } from "@/lib/domain/dashboard/manpower";
+import { plannedProgressNote } from "@/lib/domain/dashboard/planned-note";
 import { buildSCurve, type SCurvePoint4 } from "@/lib/domain/dashboard/s-curve";
 import { buildTimeline, nextPeriodEnd, type Granularity } from "@/lib/domain/dashboard/timeline";
 import { compareDates, maxDate, minDate } from "@/lib/domain/dates";
@@ -55,6 +56,8 @@ export interface MilestoneRow {
 
 export interface DashboardKpis {
   plannedPct: number | null;
+  /** Why Planned % is missing or partial (activities without planned dates); null when complete. */
+  plannedNote: string | null;
   actualPct: number | null;
   forecast: { date: IsoDate; pct: number | null } | null;
   scheduleVariance: number | null;
@@ -220,6 +223,7 @@ export async function getDashboard(db: Database, user: AppUser, query: Dashboard
       weighting: data.approved ? { version: data.approved.version, name: data.approved.name } : null,
       kpis: {
         plannedPct: null,
+        plannedNote: null,
         actualPct: null,
         forecast: null,
         scheduleVariance: null,
@@ -322,6 +326,13 @@ export async function getDashboard(db: Database, user: AppUser, query: Dashboard
       kpis: {
         ...base.kpis,
         plannedPct: result.overall.plannedPct,
+        plannedNote: plannedProgressNote({
+          plannedPct: result.overall.plannedPct,
+          missingPlanned: result.overall.missingPlanned,
+          weightedActivities: result.overall.activityCount,
+          source: result.config.plannedDatesSource,
+          hasActiveBaseline: data.project.activeBaseline !== null,
+        }),
         actualPct: result.overall.actualPct,
         forecast,
         scheduleVariance: result.overall.scheduleVariance,

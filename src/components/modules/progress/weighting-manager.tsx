@@ -32,7 +32,8 @@ const STATUS_STYLE: Record<WeightingConfig["status"], string> = {
   SUPERSEDED: "",
 };
 
-const emptySettings = (): WeightingSettings => ({
+/** Defaults of a new configuration. Without an active baseline the planned dates come from BL Start / BL Finish. */
+const emptySettings = (hasActiveBaseline = true): WeightingSettings => ({
   name: "",
   description: null,
   activityWeightMethod: "BUDGET_MANHOURS",
@@ -41,8 +42,12 @@ const emptySettings = (): WeightingSettings => ({
   groupWeightMethod: "DERIVED",
   actualProgressBasis: "PHYSICAL",
   plannedProgressMethod: "LINEAR_CALENDAR_DAYS",
-  plannedDatesSource: "ACTIVE_BASELINE",
+  plannedDatesSource: hasActiveBaseline ? "ACTIVE_BASELINE" : "ACTIVITY_BL_DATES",
 });
+
+/** Planned % cannot be calculated from an active baseline the project does not have. */
+const NO_BASELINE_WARNING =
+  "This project has no active baseline: with “Active baseline” no planned dates exist, so Planned %, SV, PPI and delayed activities are not calculated. Use “BL Start / BL Finish of the activities” or lock a baseline first.";
 
 const settingsOf = (c: WeightingConfigSummary): WeightingSettings => ({
   name: c.name,
@@ -184,11 +189,13 @@ export function WeightingManager({
   initialConfigs,
   canEdit,
   canApprove,
+  hasActiveBaseline,
 }: {
   projectId: string;
   initialConfigs: WeightingConfigSummary[];
   canEdit: boolean;
   canApprove: boolean;
+  hasActiveBaseline: boolean;
 }) {
   const router = useRouter();
   const [configs, setConfigs] = useState(initialConfigs);
@@ -197,7 +204,7 @@ export function WeightingManager({
   const [settings, setSettings] = useState<WeightingSettings>(emptySettings());
   const [weights, setWeights] = useState<Record<string, string>>({});
   const [creating, setCreating] = useState(initialConfigs.length === 0);
-  const [newSettings, setNewSettings] = useState<WeightingSettings>({ ...emptySettings(), name: "Weighting configuration v1" });
+  const [newSettings, setNewSettings] = useState<WeightingSettings>({ ...emptySettings(hasActiveBaseline), name: "Weighting configuration v1" });
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -339,6 +346,7 @@ export function WeightingManager({
           <div className="mt-4 space-y-3 rounded-lg border border-dashed p-3">
             <h3 className="text-sm font-semibold">New draft configuration</h3>
             <SettingsForm value={newSettings} onChange={setNewSettings} />
+            {!hasActiveBaseline && newSettings.plannedDatesSource === "ACTIVE_BASELINE" && <Notice tone="warning">{NO_BASELINE_WARNING}</Notice>}
             <div className="flex gap-2">
               <Button type="button" onClick={() => create(null, newSettings)} disabled={busy !== null || !newSettings.name.trim()}>
                 {busy === "create" ? <Loader2 className="animate-spin" /> : <Plus />} Create draft
@@ -402,6 +410,7 @@ export function WeightingManager({
               setDirty(true);
             }}
           />
+          {!hasActiveBaseline && settings.plannedDatesSource === "ACTIVE_BASELINE" && <Notice tone="warning">{NO_BASELINE_WARNING}</Notice>}
           {editable && dirty && <Notice tone="warning">Unsaved changes. Save & validate to see the weights needed for the new settings.</Notice>}
           {isDraft && !canApprove && <Notice tone="info">You can prepare this draft; approval needs a Project Admin or Planning Manager.</Notice>}
 

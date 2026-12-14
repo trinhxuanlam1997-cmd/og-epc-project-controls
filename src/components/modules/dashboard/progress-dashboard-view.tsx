@@ -57,7 +57,7 @@ export function ProgressDashboardView({ data }: { data: DashboardData }) {
       {!data.isLatestDataDate && <Notice tone="info">Earlier data date: progress, manpower, constraints and milestones are shown as known at {formatDate(dataDate)}.</Notice>}
 
       <section aria-label="Executive KPIs" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <KpiCard label="Planned Progress" value={formatPercent(k.plannedPct, 1)} detail={`Baseline · ${filterNote}`} icon={Target} />
+        <KpiCard label="Planned Progress" value={formatPercent(k.plannedPct, 1)} detail={k.plannedNote ?? `Baseline · ${filterNote}`} icon={Target} />
         <KpiCard label="Actual Progress" value={formatPercent(k.actualPct, 1)} detail={data.weighting ? `Weighting v${data.weighting.version}` : "No approved weighting"} icon={TrendingUp} />
         <KpiCard label="Forecast Progress" value={formatPercent(k.forecast?.pct ?? null, 1)} detail={k.forecast ? `Forecast at ${formatDate(k.forecast.date)}` : "—"} icon={Timer} />
         <KpiCard
