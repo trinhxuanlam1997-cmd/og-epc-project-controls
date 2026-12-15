@@ -87,31 +87,39 @@ Khuyến nghị: GitHub → Settings → Branches → bảo vệ nhánh `main` (
    `supabase/local/*` — chỉ dành cho DB cục bộ / test):
 
    ```powershell
-   supabase login
+   npx supabase@latest login
    ```
 
    ```powershell
-   supabase init
+   npx supabase@latest init
    ```
 
    (Nếu hỏi ghi đè thư mục `supabase/` thì trả lời **No** — giữ migrations hiện có.)
 
    ```powershell
-   supabase link --project-ref <project-ref>
+   npx supabase@latest link --project-ref <project-ref>
    ```
 
    (`<project-ref>` = phần đầu của URL `https://<project-ref>.supabase.co`.)
 
    ```powershell
-   supabase db push
+   npx supabase@latest db push --remote --dry-run
    ```
 
-   Lệnh liệt kê 22 migration (`20261211000100_foundation.sql` … `20261219000100_performance.sql`) và
-   hỏi xác nhận → Yes.
+   ```powershell
+   npx supabase@latest db push --remote
+   ```
+
+   CLI v3 mặc định nhắm vào stack cục bộ (Docker): **bắt buộc `--remote`** để đẩy lên project đã link.
+   Bản `--dry-run` liệt kê 23 migration (`20261211000100_foundation.sql` … `20261220000100_api_role_grants.sql`)
+   mà không ghi gì; lệnh thật hỏi xác nhận → chọn **Yes** (phím mũi tên rồi Enter).
+   `20261220000100_api_role_grants.sql` là bắt buộc: project Supabase mới không còn tự cấp quyền bảng
+   cho `authenticated`; thiếu nó app không đọc được dự án nào.
 3. Kiểm tra ở **SQL Editor** (Supabase Dashboard):
 
    ```sql
-   select count(*) from public.role_permissions;            -- > 0 (ma trận quyền mặc định)
+   select count(*) from public.role_permissions;            -- 64 (8 vai trò × 8 permission)
+   select has_table_privilege('authenticated', 'public.projects', 'SELECT'); -- true (migration api_role_grants)
    select has_database_privilege('authenticated', current_database(), 'TEMP'); -- nên = true
    select app.has_permission(gen_random_uuid(), 'VIEW_PROJECT'); -- false (không có user) – hàm tồn tại
    select count(*) from pg_policies where schemaname = 'public'
@@ -128,12 +136,17 @@ Khuyến nghị: GitHub → Settings → Branches → bảo vệ nhánh `main` (
    - Site URL: `https://<domain-của-bạn>` (tạm thời `https://<tên-project>.vercel.app`).
    - Redirect URLs: thêm `https://<domain>/auth/callback` và `https://<tên-project>.vercel.app/auth/callback`.
    - Password: Minimum length 10 (app còn kiểm tra chữ + số, không chứa tên e-mail).
-   - SMTP: Project Settings → Auth → SMTP — cấu hình SMTP riêng của công ty (SMTP mặc định của
-     Supabase giới hạn vài e-mail / giờ, không dùng cho production).
+   - SMTP: Project Settings → Auth → SMTP (nút **Set up SMTP**) — cấu hình SMTP riêng của công ty.
+     SMTP mặc định của Supabase chỉ gửi vài e-mail / giờ và gói Free **không cho sửa mẫu e-mail**
+     khi chưa có SMTP riêng. Sau khi có SMTP: xem Bước 6b.
 6. **Lấy thông tin kết nối** (không dán vào chat):
-   - Project Settings → API: `Project URL`, `anon public` key, `service_role` key.
-   - Project Settings → Database → Connection string → **Transaction pooler** (port **6543**),
-     dạng `postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres`.
+   - Project Settings → **API Keys**: tab *Legacy API Keys* → `anon` và `service_role`
+     (hoặc *Publishable key* / *Secret key* nếu không có tab Legacy).
+   - Nút **Connect** (thanh trên) → Connection String → **Transaction pooler**, Type URI, khung
+     **Shared pooler** (hỗ trợ IPv4, **không** cần IPv4 add-on trả phí), dạng
+     `postgresql://postgres.<ref>:[YOUR-PASSWORD]@aws-1-<region>.pooler.supabase.com:6543/postgres`.
+     Thay `[YOUR-PASSWORD]` **kể cả dấu ngoặc vuông**. Nên dùng mật khẩu chỉ gồm chữ + số (Reset
+     database password → Generate) để không phải URL-encode.
 
 ## Bước 4 — Cấu hình Environment Variables (Vercel)
 
@@ -141,18 +154,22 @@ Vercel → Project → Settings → Environment Variables, môi trường **Prod
 
 | Biến | Giá trị | Ghi chú |
 |---|---|---|
-| `DATABASE_URL` | Transaction pooler URI (port 6543) | **Server only**. Dán nguyên chuỗi; app tự bật TLS (không cần `?sslmode=...`) |
-| `DATABASE_POOL_MAX` | `5` | Kết nối / instance serverless |
-| `NEXT_PUBLIC_SUPABASE_URL` | `https://<ref>.supabase.co` | Công khai (an toàn) |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon public key | Công khai (an toàn, RLS bảo vệ) |
-| `SUPABASE_SERVICE_ROLE_KEY` | service_role key | **Server only, tuyệt đối không thêm tiền tố NEXT_PUBLIC_** |
+| `DATABASE_URL` | Transaction pooler URI (port 6543) | Type **Secret**. Dán nguyên chuỗi; app tự bật TLS (không cần `?sslmode=...`) |
+| `DATABASE_POOL_MAX` | `5` | Kết nối / instance serverless (Config) |
+| `NEXT_PUBLIC_SUPABASE_URL` | `https://<ref>.supabase.co` | Type **Config** (công khai) |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon / publishable key | Type **Config** (công khai, RLS bảo vệ) |
+| `SUPABASE_SERVICE_ROLE_KEY` | service_role / secret key | Type **Secret**. Tuyệt đối không thêm tiền tố NEXT_PUBLIC_ |
 
-KHÔNG đặt `ALLOW_LOCAL_AUTH`, `ALLOW_LOCAL_DB`, `LOCAL_DEMO_PASSWORD` ở production.
+KHÔNG đặt `ALLOW_LOCAL_AUTH`, `ALLOW_LOCAL_DB`, `LOCAL_DEMO_PASSWORD` ở production. Soát kỹ tên biến
+(ví dụ `DATABASE_UR` thiếu chữ L → app không thấy database). Sửa biến xong phải **Redeploy**
+(Deployments → ⋯ → Redeploy): biến mới không áp vào bản đang chạy.
 Để chạy thử production trên máy, tạo `.env.local` (gitignored) từ `.env.example`.
 
 ## Bước 5 — Deploy lên Vercel
 
-1. https://vercel.com/new → **Import Git Repository** → chọn `og-epc-project-controls`.
+1. https://vercel.com/new → bấm **GitHub** để cài Vercel GitHub App (chọn *Only select repositories*
+   → repo này) → **Import** `og-epc-project-controls`. Ở *Optional Integrations* **không** bấm "Add"
+   Supabase (sẽ tạo database mới và biến `POSTGRES_*` không dùng tới).
 2. Framework Preset: **Next.js** (tự nhận). Build Command / Output: để mặc định
    (`npm run build`). Root Directory: `./`.
 3. Nhập Environment Variables (Bước 4) → **Deploy**.
@@ -176,7 +193,22 @@ KHÔNG đặt `ALLOW_LOCAL_AUTH`, `ALLOW_LOCAL_DB`, `LOCAL_DEMO_PASSWORD` ở pr
    update public.user_profiles set is_super_admin = true where email = '<e-mail-của-bạn>';
    ```
 
-3. Đăng nhập website → System Settings → Users: từ đây tạo các user khác, tạo dự án, gán vai trò.
+   Phải trả về 1 dòng (`returning email, is_super_admin`); nhớ thay đúng e-mail.
+3. Đăng nhập website. Tạo dự án ở **Data Import → + New project**; tạo user ở **System Settings →
+   Users** (để trống mật khẩu → hiện **link đặt mật khẩu** dùng 1 lần, 60 phút, mở được trên mọi
+   thiết bị; gửi qua kênh an toàn), gán vai trò ở **Project members**.
+
+## Bước 6b — Mẫu e-mail "Reset Password" (sau khi có SMTP riêng)
+
+Mẫu mặc định gửi link PKCE: chỉ mở được trên chính trình duyệt đã bấm "Forgot password". Sau khi
+cấu hình SMTP, vào Authentication → Emails → **Reset Password**, thay `{{ .ConfirmationURL }}` bằng:
+
+```
+{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password
+```
+
+Link khi đó được xác minh ở server (`/auth/confirm`) và mở được trên mọi thiết bị. Khi chưa có
+SMTP: người dùng quên mật khẩu → Super Admin cấp **Reset link** (System Settings → Users).
 
 ## Bước 7 — Cấu hình Domain
 
@@ -198,16 +230,22 @@ KHÔNG đặt `ALLOW_LOCAL_AUTH`, `ALLOW_LOCAL_DB`, `LOCAL_DEMO_PASSWORD` ở pr
 | 3 | `https://<domain>/api/projects` khi chưa đăng nhập | HTTP 401 |
 | 4 | Đăng nhập Super Admin | Vào Executive Summary (chưa có dự án → Empty State) |
 | 5 | Sai mật khẩu 5 lần với một user thử | Bị khóa 15 phút |
-| 6 | "Forgot password" | E-mail reset tới; link mở `/auth/callback` → đặt mật khẩu mới |
+| 6 | "Forgot password" | E-mail reset tới; mở link (cùng trình duyệt nếu chưa làm Bước 6b) → đặt mật khẩu mới |
 | 7 | Tạo dự án → Data Import → template `public/templates` | Preview → Commit thành công |
 | 8 | Tạo user vai trò Client, gán dự án → đăng nhập | Chỉ xem; nút ghi bị ẩn, API ghi trả 403 |
 | 9 | DevTools → Network → response headers | Có `Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options: DENY` |
 | 10 | DevTools → Sources: tìm `service_role` / `DATABASE_URL` | Không có |
 | 11 | System Settings → Audit log | Thấy các thao tác vừa làm (user, old → new) |
 
-Nếu `/api/health` trả `database_unreachable`: kiểm tra `DATABASE_URL` (pooler 6543, mật khẩu đã
-URL-encode ký tự đặc biệt), vùng mạng Supabase (Network Restrictions). `schema_missing`: chưa chạy
-`supabase db push`.
+Nếu `/api/health` trả `database_unreachable`, xem trường `reason`:
+- `AUTH_FAILED`: sai mật khẩu trong `DATABASE_URL` (còn dấu `[ ]`, ký tự đặc biệt chưa encode) → sửa
+  biến rồi Redeploy.
+- `TENANT_OR_USER_NOT_FOUND`: sai user (`postgres.<ref>`) hoặc sai host pooler.
+- `HOST_NOT_FOUND` / `TIMEOUT`: sai host, hoặc Network Restrictions của Supabase chặn.
+- Chi tiết đầy đủ: Vercel → Logs, dòng `[health] database unreachable`.
+
+`schema_missing`: chưa chạy `supabase db push --remote`. Header hiện lỗi / không thấy dự án dù đã
+import: kiểm tra `has_table_privilege('authenticated','public.projects','SELECT')` = true.
 
 ## Cập nhật phiên bản sau này
 
