@@ -13,11 +13,18 @@ export function supabaseAdmin() {
   return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
+/**
+ * Creates a confirmed auth user. Without a password the account cannot sign in until the user sets
+ * one through a set-password link (supabaseRecoveryLink) – no invitation e-mail is sent, so the
+ * Super Admin hands the link over through a secure channel (same flow as the local provider).
+ */
 export async function supabaseCreateUser(email: string, fullName: string, password: string | null): Promise<string> {
-  const admin = supabaseAdmin();
-  const { data, error } = password
-    ? await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: fullName } })
-    : await admin.auth.admin.inviteUserByEmail(email, { data: { full_name: fullName } });
+  const { data, error } = await supabaseAdmin().auth.admin.createUser({
+    email,
+    ...(password ? { password } : {}),
+    email_confirm: true,
+    user_metadata: { full_name: fullName },
+  });
   if (error || !data.user) throw new Error(error?.message ?? "The user could not be created.");
   return data.user.id;
 }
@@ -28,8 +35,23 @@ export async function supabaseSetBanned(userId: string, banned: boolean): Promis
   if (error) throw new Error(error.message);
 }
 
-export async function supabaseRecoveryLink(email: string, redirectTo: string): Promise<string> {
-  const { data, error } = await supabaseAdmin().auth.admin.generateLink({ type: "recovery", email, options: { redirectTo } });
-  if (error || !data.properties?.action_link) throw new Error(error?.message ?? "No recovery link was generated.");
-  return data.properties.action_link;
+/**
+ * One-time set-password link that points straight at this site: /auth/confirm verifies the hashed
+ * token on the server (verifyOtp) and signs the user in, then /reset-password sets the password.
+ * (Supabase's own action_link returns the session in the URL #fragment, which a server never sees.)
+ */
+export async function supabaseRecoveryLink(email: string, origin: string): Promise<string> {
+  const { data, error } = await supabaseAdmin().auth.admin.generateLink({ type: "recovery", email });
+  const tokenHash = data?.properties?.hashed_token;
+  if (error || !tokenHash) throw new Error(error?.message ?? "No recovery link was generated.");
+  return recoveryConfirmUrl(origin, tokenHash);
+}
+
+/** URL of the server-side confirmation route for a hashed recovery token. */
+export function recoveryConfirmUrl(origin: string, tokenHash: string): string {
+  const url = new URL("/auth/confirm", origin);
+  url.searchParams.set("token_hash", tokenHash);
+  url.searchParams.set("type", "recovery");
+  url.searchParams.set("next", "/reset-password");
+  return url.toString();
 }

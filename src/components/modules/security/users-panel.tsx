@@ -29,7 +29,7 @@ export function UsersPanel({ users, currentUserId }: { users: UserView[]; curren
       {error && <Notice tone="error">{error}</Notice>}
       {link && (
         <Notice tone="info">
-          One-time set-password link for {link.who} (valid 24 h, single use) — send it through a secure channel: <code className="break-all">{link.url}</code>
+          One-time set-password link for {link.who} (single use, expires after 60 minutes) — send it through a secure channel: <code className="break-all">{link.url}</code>
         </Notice>
       )}
       <form

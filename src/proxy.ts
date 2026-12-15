@@ -7,7 +7,7 @@ import { NextResponse, type NextRequest } from "next/server";
  * With Supabase Auth the proxy also refreshes the access token (Server Components cannot write
  * cookies), as recommended by @supabase/ssr.
  */
-const PUBLIC_PAGES = ["/login", "/forgot-password", "/reset-password", "/auth/callback"];
+const PUBLIC_PAGES = ["/login", "/forgot-password", "/reset-password", "/auth/callback", "/auth/confirm"];
 const PUBLIC_API = ["/api/auth/login", "/api/auth/forgot", "/api/auth/reset", "/api/health"];
 
 function hasSessionCookie(request: NextRequest): boolean {

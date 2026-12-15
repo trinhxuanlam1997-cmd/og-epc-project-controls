@@ -11,7 +11,7 @@ import { assertLocalAuthAllowed, authProviderKind, SESSION_COOKIE } from "./conf
 import type { SessionUser } from "./current-user";
 import { AuthError, changeLocalPassword, listLocalSessions, loginLockedUntil, requestLocalPasswordReset, resetLocalPassword, revokeLocalSessions, signInLocal, signOutLocal, type SessionInfo } from "./local-auth";
 import { logSecurityEvent, type RequestMeta } from "./security-log";
-import { supabaseExchangeCode, supabaseRequestReset, supabaseSignIn, supabaseSignOut, supabaseUpdatePassword } from "./supabase-auth";
+import { supabaseExchangeCode, supabaseRequestReset, supabaseSignIn, supabaseSignOut, supabaseUpdatePassword, supabaseVerifyRecoveryToken } from "./supabase-auth";
 
 export { AuthError };
 
@@ -114,3 +114,4 @@ export async function revokeSessions(user: SessionUser, which: string, meta: Req
 }
 
 export const exchangeRecoveryCode = supabaseExchangeCode;
+export const verifyRecoveryToken = supabaseVerifyRecoveryToken;

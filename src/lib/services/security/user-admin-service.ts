@@ -54,7 +54,7 @@ export async function listUsers(db: Database, user: AppUser): Promise<UserRow[]>
 
 export interface CreatedUser {
   id: string;
-  /** One-time set-password link (local provider) when no initial password was given. */
+  /** One-time set-password link when no initial password was given. */
   setPasswordLink: string | null;
 }
 
@@ -72,8 +72,9 @@ export async function createUser(db: Database, user: AppUser, input: Record<stri
     // Local development database only; on Supabase the auth.users trigger created the profile.
     if (databaseKind() === "local") await db.query("insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, $3::jsonb) on conflict (id) do nothing", [id, email, JSON.stringify({ full_name: fullName })]);
     await withUserTransaction(db, user, (tx) => tx.query("update public.user_profiles set full_name = $2, job_title = $3, is_super_admin = $4 where id = $1", [id, fullName, jobTitle, superAdmin]));
-    await logSecurityEvent(db, { event: "USER_CREATED", userId: id, email, details: { by: user.id, superAdmin } }, meta);
-    return { id, setPasswordLink: null };
+    const setPasswordLink = password ? null : await supabaseRecoveryLink(email, origin);
+    await logSecurityEvent(db, { event: "USER_CREATED", userId: id, email, details: { by: user.id, superAdmin, initialPassword: !!password } }, meta);
+    return { id, setPasswordLink };
   }
 
   // Local: the auth user is created as the "auth server" (owner); the profile flags as the Super Admin.
@@ -120,7 +121,7 @@ export async function issueResetLink(db: Database, user: AppUser, userId: string
   const u = (await db.query<{ email: string; is_active: boolean }>("select email, is_active from public.user_profiles where id = $1", [userId])).rows[0];
   if (!u) throw new BadRequestError("User not found.");
   if (!u.is_active) throw new BadRequestError("Activate the user first.");
-  const link = authProviderKind() === "supabase" ? await supabaseRecoveryLink(u.email, `${origin}/auth/callback?next=/reset-password`) : `${origin}/reset-password?token=${await issueLocalResetToken(db, userId)}`;
+  const link = authProviderKind() === "supabase" ? await supabaseRecoveryLink(u.email, origin) : `${origin}/reset-password?token=${await issueLocalResetToken(db, userId)}`;
   await logSecurityEvent(db, { event: "PASSWORD_RESET_REQUESTED", userId, email: u.email, details: { by: user.id, adminIssued: true } }, meta);
   return link;
 }

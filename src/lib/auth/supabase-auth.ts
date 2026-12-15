@@ -53,6 +53,13 @@ export async function supabaseUpdatePassword(password: string): Promise<boolean>
   return !error;
 }
 
+/** Verifies a hashed recovery token (link from supabaseRecoveryLink) and starts the session. */
+export async function supabaseVerifyRecoveryToken(tokenHash: string): Promise<boolean> {
+  const supabase = await supabaseServerClient();
+  const { error } = await supabase.auth.verifyOtp({ type: "recovery", token_hash: tokenHash });
+  return !error;
+}
+
 export async function supabaseExchangeCode(code: string): Promise<boolean> {
   const supabase = await supabaseServerClient();
   const { error } = await supabase.auth.exchangeCodeForSession(code);
