@@ -395,11 +395,36 @@ export function ReportDocument({ model, issue }: { model: ReportModel; issue: Re
             <Kpi label="Closed in period" value={String(m.constraints.closedInPeriod)} />
           </div>
           <T head={["ID", "Description", "Discipline / Area", "Responsible", "Required", "Target", "Status", "Criticality", "Impacted"]} rows={m.constraints.openList.map((c) => [c.code, c.title, `${c.discipline ?? "—"} / ${c.area ?? "—"}`, c.responsible ?? "—", <span key="r" className={cn(c.overdue && "font-semibold text-critical")}>{formatDate(c.requiredDate)}{c.overdue ? " (overdue)" : ""}</span>, formatDate(c.targetClearanceDate), c.status, `${c.criticality} / sched. ${c.scheduleCriticality.replace("_", " ")}`, c.impacted.join(", ") || "—"])} empty="No open constraint at the data date." />
-          {m.risks && (
+          {m.risks && m.kind === "MONTHLY" && <RiskBlock r={m.risks} />}
+        </Section>
+      )}
+
+      {m.risks && m.kind === "WEEKLY" && (
+        <Section n={next()} title="Top Risks" note="Assessment at the data date (latest dated review on or before it).">
+          <RiskBlock r={m.risks} />
+        </Section>
+      )}
+
+      {m.materials && (
+        <Section n={next()} title="Material Shortage" note={isAvailable(m.materials) ? `MTO items not fully received with a need date up to ${formatDate(m.materials.lookaheadTo)} (need date = entered, or start of the activity).` : undefined}>
+          {isAvailable(m.materials) ? (
             <>
-              <h3 className="pt-2 text-xs font-semibold">Risks: {m.risks.open} open, {m.risks.highScore} with score ≥ 15 ({m.risks.byStatus.map((s) => `${s.status} ${s.count}`).join(", ")})</h3>
-              <T head={["Risk", "Title", "P × I", "Score", "Status", "Owner", "Mitigation"]} align={[undefined, undefined, "r", "r"]} rows={m.risks.top.map((r) => [r.code, r.title, `${r.probability} × ${r.impact}`, r.score, r.status, r.owner ?? "—", r.mitigation ?? "—"])} empty="No open risk." />
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                <Kpi label="MTO items" value={String(m.materials.items)} />
+                <Kpi label="Ready" value={m.materials.readinessPercent === null ? "—" : `${m.materials.readinessPercent}%`} />
+                <Kpi label="Late" value={String(m.materials.late)} tone={m.materials.late ? "bad" : "good"} />
+                <Kpi label="At risk" value={String(m.materials.atRisk)} tone={m.materials.atRisk ? "bad" : "good"} />
+                <Kpi label="Short in look-ahead" value={String(m.materials.shortages.length)} tone={m.materials.shortages.length ? "bad" : "good"} />
+              </div>
+              <T
+                head={["Material", "Description", "Activity", "Discipline", "Required", "Received", "Shortage", "Need date", "ETA", "Status"]}
+                align={[undefined, undefined, undefined, undefined, "r", "r", "r"]}
+                rows={m.materials.shortages.slice(0, 40).map((x) => [x.code, x.description, <span key="a" className="font-mono">{x.activityId}</span>, x.discipline, `${x.required} ${x.uom}`, x.received, <span key="s" className="font-semibold text-critical">{x.shortage}</span>, formatDate(x.needDate), formatDate(x.eta), x.status])}
+                empty="No material shortage in the look-ahead."
+              />
             </>
+          ) : (
+            <NotProduced s={m.materials} />
           )}
         </Section>
       )}
@@ -448,5 +473,33 @@ export function ReportDocument({ model, issue }: { model: ReportModel; issue: Re
         {m.documentNumber} · {issue.revision} · {issue.status} · Data date {formatDate(m.dataDate)} · {BRANDING.appTitle}
       </footer>
     </article>
+  );
+}
+
+function RiskBlock({ r }: { r: NonNullable<ReportModel["risks"]> }) {
+  return (
+    <>
+      <h3 className="pt-2 text-xs font-semibold">
+        Risks: {r.open} active, {r.highScore} with score ≥ 15
+        {r.expectedDelayDays !== undefined ? `, expected delay ${r.expectedDelayDays.toFixed(1)} days` : ""} ({r.byStatus.map((s) => `${s.status} ${s.count}`).join(", ")})
+      </h3>
+      <T
+        head={["Risk", "Title", "P × I", "Score", "Rating", "Δ period", "Activity", "Status", "Owner", "Mitigation"]}
+        align={[undefined, undefined, "r", "r", undefined, "r"]}
+        rows={r.top.map((x) => [x.code, x.title, `${x.probability} × ${x.impact}`, x.score, x.rating ?? "—", x.scoreChange === undefined || x.scoreChange === null ? "—" : x.scoreChange > 0 ? `+${x.scoreChange}` : String(x.scoreChange), x.activityId ?? "—", x.status, x.owner ?? "—", x.mitigation ?? "—"])}
+        empty="No active risk."
+      />
+      {r.overdueActions && (
+        <>
+          <h3 className="pt-2 text-xs font-semibold">Overdue mitigation actions ({r.overdueActions.length})</h3>
+          <T
+            head={["Risk", "Action", "Owner", "Due", "Days overdue", "Status"]}
+            align={[undefined, undefined, undefined, undefined, "r"]}
+            rows={r.overdueActions.slice(0, 30).map((a) => [a.riskCode, a.action, a.owner, formatDate(a.dueDate), <span key="d" className="font-semibold text-critical">{a.daysOverdue}</span>, a.status.replace("_", " ")])}
+            empty="No overdue mitigation action."
+          />
+        </>
+      )}
+    </>
   );
 }

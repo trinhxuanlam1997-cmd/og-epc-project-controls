@@ -16,12 +16,13 @@ const GROUPS: Array<{ title: string; tables: string[] }> = [
   { title: "Users and security", tables: ["user_profiles", "role_permissions", "security_events"] },
   { title: "Reporting", tables: ["daily_site_records", "equipment_daily", "project_reports"] },
   { title: "Construction management", tables: ["construction_quantities", "quantity_progress", "workfront_checks", "constraint_activities", "recovery_actions"] },
+  { title: "Material readiness", tables: ["material_items", "material_transactions"] },
   { title: "Schedule analysis", tables: ["logic_exceptions", "schedule_snapshots", "schedule_snapshot_activities", "schedule_snapshot_relationships"] },
   { title: "WBS & master data", tables: ["wbs", "disciplines", "areas", "systems", "subcontractors"] },
   { title: "Schedule", tables: ["activities", "activity_relationships"] },
   { title: "Baselines", tables: ["schedule_baselines", "baseline_activities"] },
   { title: "Progress history", tables: ["progress_updates", "progress_snapshots"] },
-  { title: "Manpower & registers", tables: ["manpower_updates", "constraints", "risks", "milestones"] },
+  { title: "Manpower & registers", tables: ["manpower_updates", "constraints", "risks", "risk_reviews", "risk_actions", "milestones"] },
   { title: "Audit", tables: ["audit_log"] },
 ];
 

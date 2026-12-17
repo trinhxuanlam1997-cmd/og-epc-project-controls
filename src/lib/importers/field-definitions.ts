@@ -18,14 +18,16 @@ export interface FieldDef {
   progress?: boolean;
 }
 
-export interface SheetDef {
-  type: ImportSheetType;
+export interface SheetDef<T extends string = ImportSheetType> {
+  type: T;
   /** Sheet name in the template. */
   templateName: string;
   label: string;
   /** Patterns that identify the sheet by name. */
   namePatterns: readonly RegExp[];
   fields: readonly FieldDef[];
+  /** Fields forming the business key of a row (default: per schedule sheet type). */
+  keyFields?: readonly string[];
 }
 
 const PROJECT_ID: FieldDef = { key: "projectId", label: "Project ID", kind: "text", aliases: ["project", "project code"] };

@@ -12,6 +12,22 @@ import { cn } from "@/lib/utils";
 import { Field, NativeSelect, Notice, TextInput } from "../data-import/controls";
 import { useConstructionApi } from "./use-post";
 
+/** Material suggestion from the MTO items of the activity (shown, never written). */
+function MaterialHint({ row }: { row: WorkfrontRow }) {
+  const m = row.material;
+  if (!m) return null;
+  const assessed = row.checks.MATERIAL?.status;
+  const differs = (assessed === "READY" && m.suggestion !== "READY") || (assessed === "NOT_READY" && m.suggestion === "READY");
+  return (
+    <span
+      className={cn("block text-center text-[10px] leading-tight tabular-nums", m.suggestion === "READY" ? "text-success" : "text-critical", differs && "font-semibold underline decoration-dotted")}
+      title={`MTO: ${m.readyItems} of ${m.items} item(s) fully received${differs ? " — differs from the assessed status" : ""}`}
+    >
+      MTO {m.readyItems}/{m.items}
+    </span>
+  );
+}
+
 function Cell({ status }: { status: ReadinessStatus | undefined }) {
   if (status === "READY") return <Check className="mx-auto size-4 text-success" aria-label="Ready" />;
   if (status === "NOT_READY") return <X className="mx-auto size-4 text-critical" aria-label="Not ready" />;
@@ -97,6 +113,13 @@ export function WorkfrontMatrix({ data }: { data: ConstructionData }) {
           <div className="w-full text-sm">
             <span className="font-mono font-semibold">{edit.row.activity.activityId}</span> {edit.row.activity.name} — <span className="font-semibold">{WORKFRONT_CONDITIONS.find((c) => c.key === edit.condition)!.label}</span>
           </div>
+          {edit.condition === "MATERIAL" && edit.row.material && (
+            <div className="w-full">
+              <Notice tone={edit.row.material.suggestion === "READY" ? "success" : "warning"}>
+                Material register suggests <strong>{edit.row.material.suggestion === "READY" ? "Ready" : "Not ready"}</strong>: {edit.row.material.readyItems} of {edit.row.material.items} MTO item(s) fully received. The status below is your assessment; it is not changed automatically.
+              </Notice>
+            </div>
+          )}
           <div className="w-40">
             <Field label="Status" htmlFor="wf-status">
               <NativeSelect id="wf-status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as ReadinessStatus })}>
@@ -186,6 +209,7 @@ export function WorkfrontMatrix({ data }: { data: ConstructionData }) {
                         aria-label={`${c.label} of ${w.activity.activityId}: ${w.checks[c.key]?.status ?? "not assessed"}`}
                       >
                         <Cell status={w.checks[c.key]?.status} />
+                        {c.key === "MATERIAL" && <MaterialHint row={w} />}
                       </button>
                     </TableCell>
                   ))}
@@ -198,7 +222,7 @@ export function WorkfrontMatrix({ data }: { data: ConstructionData }) {
           </Table>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">✓ ready · ✗ not ready · – not applicable · ? not assessed (counts as not ready). {data.project.canManage ? "Click a cell to update." : "Read only for your role."}</p>
+      <p className="text-xs text-muted-foreground">✓ ready · ✗ not ready · – not applicable · ? not assessed (counts as not ready). MTO x/y under Material = items fully received (suggestion from the material register; underlined when it differs from the assessment). {data.project.canManage ? "Click a cell to update." : "Read only for your role."}</p>
     </div>
   );
 }

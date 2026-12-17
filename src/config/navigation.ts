@@ -129,7 +129,7 @@ export const MODULES: readonly ModuleDefinition[] = [
     icon: PackageCheck,
     group: "Resources & Readiness",
     description: "Material availability against construction need dates.",
-    plannedPhase: "Phase 7",
+    plannedPhase: "Phase 12",
     scope: ["Material take-off vs received", "Need date vs delivery date", "Shortage list by work package", "Readiness %"],
   },
   {

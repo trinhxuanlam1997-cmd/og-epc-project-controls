@@ -54,6 +54,8 @@ interface LateSeedTable {
   updateColumns?: readonly string[];
   /** SQL run first (e.g. removing superseded SAMPLE rows). */
   before?: string;
+  /** Skip the table when this query returns a row (e.g. history already written by the migration). */
+  skipIf?: string;
 }
 
 const SEED_BATCHES = "(select id from public.import_batches where source_type = 'SEED')";
@@ -78,12 +80,18 @@ const LATE_SEED_TABLES: readonly LateSeedTable[] = [
   { migration: "20261216000100_construction_management.sql", table: "recovery_actions" },
   { migration: "20261217000100_project_reporting.sql", table: "equipment_daily" },
   { migration: "20261217000100_project_reporting.sql", table: "daily_site_records" },
+  { migration: "20261222000100_materials_and_risks.sql", table: "material_items" },
+  { migration: "20261222000100_materials_and_risks.sql", table: "material_transactions" },
+  // The migration records one review per existing risk; the SAMPLE history is only added when it did not.
+  { migration: "20261222000100_materials_and_risks.sql", table: "risk_reviews", skipIf: "select 1 from public.risk_reviews limit 1" },
+  { migration: "20261222000100_materials_and_risks.sql", table: "risk_actions" },
 ];
 
 async function syncLateSeedTables(db: PGlite, newlyApplied: readonly string[]): Promise<void> {
   const seed = readSupabaseFile("seed.sql");
   for (const entry of LATE_SEED_TABLES) {
     if (!newlyApplied.includes(entry.migration)) continue;
+    if (entry.skipIf && (await db.query(entry.skipIf)).rows.length > 0) continue;
     const statements = seed.match(new RegExp(`insert into public\\.${entry.table} \\([^;]*?;`, "g")) ?? [];
     const conflict = entry.updateColumns?.length
       ? `on conflict (id) do update set ${entry.updateColumns.map((c) => `${c} = excluded.${c}`).join(", ")}`

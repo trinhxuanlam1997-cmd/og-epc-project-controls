@@ -310,10 +310,36 @@ export function buildReportWorkbook(model: ReportModel, issue: ReportIssueInfo, 
     { header: "P", type: "integer", value: (r) => r.probability },
     { header: "I", type: "integer", value: (r) => r.impact },
     { header: "Score", type: "integer", value: (r) => r.score },
+    { header: "Rating", type: "text", value: (r) => r.rating },
+    { header: "Score change in period", type: "integer", value: (r) => r.scoreChange },
+    { header: "Schedule impact (d)", type: "number", value: (r) => r.scheduleImpactDays },
+    { header: "Activity ID", type: "text", width: 18, value: (r) => r.activityId },
     { header: "Status", type: "text", value: (r) => r.status },
     { header: "Owner", type: "text", width: 22, value: (r) => r.owner },
     { header: "Mitigation", type: "text", width: 44, value: (r) => r.mitigation },
     { header: "Target date", type: "date", value: (r) => r.targetDate },
   ], model.risks.top);
+  if (model.risks?.overdueActions) sheet("Overdue mitigation", [
+    { header: "Risk ID", type: "text", value: (r) => r.riskCode },
+    { header: "Risk", type: "text", width: 36, value: (r) => r.riskTitle },
+    { header: "Action", type: "text", width: 44, value: (r) => r.action },
+    { header: "Owner", type: "text", width: 22, value: (r) => r.owner },
+    { header: "Due date", type: "date", value: (r) => r.dueDate },
+    { header: "Days overdue", type: "integer", value: (r) => r.daysOverdue },
+    { header: "Status", type: "text", value: (r) => r.status },
+  ], model.risks.overdueActions);
+  if (isAvailable(model.materials)) sheet("Material shortage", [
+    { header: "Material", type: "text", width: 16, value: (r) => r.code },
+    { header: "Description", type: "text", width: 36, value: (r) => r.description },
+    { header: "Activity ID", type: "text", width: 18, value: (r) => r.activityId },
+    { header: "Discipline", type: "text", value: (r) => r.discipline },
+    { header: "UOM", type: "text", value: (r) => r.uom },
+    { header: "Required", type: "number", value: (r) => r.required },
+    { header: "Received", type: "number", value: (r) => r.received },
+    { header: "Shortage", type: "number", value: (r) => r.shortage },
+    { header: "Need date", type: "date", value: (r) => r.needDate },
+    { header: "ETA", type: "date", value: (r) => r.eta },
+    { header: "Status", type: "text", value: (r) => r.status },
+  ], model.materials.shortages);
   return wb;
 }

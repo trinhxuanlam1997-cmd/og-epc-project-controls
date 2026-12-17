@@ -581,6 +581,70 @@ export interface EquipmentDailyRow extends Timestamps {
   remarks: string | null;
 }
 
+export type MaterialCategory = "PIPE" | "FITTING" | "VALVE" | "FLANGE_BOLTING" | "STEEL" | "CABLE" | "INSTRUMENT" | "EQUIPMENT" | "CIVIL" | "BULK" | "OTHER";
+export type MaterialUom = "NOS" | "SET" | "METER" | "KG" | "TON" | "M2" | "M3" | "LOT" | "DI";
+export type MaterialTransactionKind = "RECEIPT" | "ISSUE" | "RETURN";
+
+export interface MaterialItemRow extends Timestamps {
+  id: Uuid;
+  project_id: Uuid;
+  activity_id: Uuid;
+  code: string;
+  description: string;
+  category: MaterialCategory;
+  uom: MaterialUom;
+  required_quantity: number;
+  need_date: DateString | null;
+  supplier: string | null;
+  po_number: string | null;
+  po_date: DateString | null;
+  eta: DateString | null;
+  remarks: string | null;
+}
+
+export interface MaterialTransactionRow extends Timestamps {
+  id: Uuid;
+  project_id: Uuid;
+  material_id: Uuid;
+  kind: MaterialTransactionKind;
+  transaction_date: DateString;
+  quantity: number;
+  reference: string | null;
+  remarks: string | null;
+  reverses_id: Uuid | null;
+  entered_by: Uuid | null;
+}
+
+export type RiskActionStatus = "OPEN" | "IN_PROGRESS" | "DONE" | "CANCELLED";
+
+export interface RiskReviewRow extends Timestamps {
+  id: Uuid;
+  project_id: Uuid;
+  risk_id: Uuid;
+  review_date: DateString;
+  probability: number;
+  impact: number;
+  risk_score?: number;
+  status: RiskStatus;
+  schedule_impact_days: number | null;
+  cost_impact: number | null;
+  notes: string | null;
+  reviewed_by: Uuid | null;
+  reviewed_by_name: string | null;
+}
+
+export interface RiskActionRow extends Timestamps {
+  id: Uuid;
+  project_id: Uuid;
+  risk_id: Uuid;
+  action: string;
+  owner: string;
+  due_date: DateString;
+  status: RiskActionStatus;
+  completed_date: DateString | null;
+  remarks: string | null;
+}
+
 /** Table name → row type (for generic helpers such as the seed writer). */
 export interface DatabaseTables {
   projects: ProjectRow;
@@ -615,6 +679,10 @@ export interface DatabaseTables {
   recovery_actions: RecoveryActionRow;
   daily_site_records: DailySiteRecordRow;
   equipment_daily: EquipmentDailyRow;
+  material_items: MaterialItemRow;
+  material_transactions: MaterialTransactionRow;
+  risk_reviews: RiskReviewRow;
+  risk_actions: RiskActionRow;
 }
 
 export type TableName = keyof DatabaseTables;

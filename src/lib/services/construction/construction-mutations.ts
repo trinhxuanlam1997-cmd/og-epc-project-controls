@@ -15,26 +15,26 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UOMS: readonly QuantityUom[] = ["DI", "INCH_DIA", "TON", "METER", "LOT", "NOS", "M3", "WELD"];
 
 type Json = Record<string, unknown>;
-const obj = (v: unknown): Json => {
+export const obj = (v: unknown): Json => {
   if (typeof v !== "object" || v === null || Array.isArray(v)) throw new BadRequestError("Invalid request.");
   return v as Json;
 };
-const uuid = (v: unknown, what: string, optional = false): string | null => {
+export const uuid = (v: unknown, what: string, optional = false): string | null => {
   if (optional && (v === null || v === undefined || v === "")) return null;
   if (typeof v !== "string" || !UUID.test(v)) throw new BadRequestError(`${what} is not valid.`);
   return v;
 };
-const text = (v: unknown, what: string, max: number, optional = false): string | null => {
+export const text = (v: unknown, what: string, max: number, optional = false): string | null => {
   if (optional && (v === null || v === undefined || (typeof v === "string" && v.trim() === ""))) return null;
   if (typeof v !== "string" || !v.trim() || v.length > max) throw new BadRequestError(`${what} is required (max ${max} characters).`);
   return v.trim();
 };
-const date = (v: unknown, what: string, optional = false): string | null => {
+export const date = (v: unknown, what: string, optional = false): string | null => {
   if (optional && (v === null || v === undefined || v === "")) return null;
   if (typeof v !== "string" || !isIsoDate(v)) throw new BadRequestError(`${what} must be a date.`);
   return v;
 };
-const num = (v: unknown, what: string, opts: { min?: number; max?: number; optional?: boolean; integer?: boolean } = {}): number | null => {
+export const num = (v: unknown, what: string, opts: { min?: number; max?: number; optional?: boolean; integer?: boolean } = {}): number | null => {
   if (opts.optional && (v === null || v === undefined || v === "")) return null;
   if (typeof v !== "number" || !Number.isFinite(v)) throw new BadRequestError(`${what} must be a number.`);
   if (opts.integer && !Number.isInteger(v)) throw new BadRequestError(`${what} must be a whole number.`);
@@ -42,12 +42,12 @@ const num = (v: unknown, what: string, opts: { min?: number; max?: number; optio
   if (opts.max !== undefined && v > opts.max) throw new BadRequestError(`${what} must be at most ${opts.max}.`);
   return v;
 };
-const oneOf = <T extends string>(v: unknown, allowed: readonly T[], what: string): T => {
+export const oneOf = <T extends string>(v: unknown, allowed: readonly T[], what: string): T => {
   if (typeof v !== "string" || !allowed.includes(v as T)) throw new BadRequestError(`${what} is not valid.`);
   return v as T;
 };
 
-async function run<T>(db: Database, user: AppUser, fn: (tx: Queryable) => Promise<T>): Promise<T> {
+export async function run<T>(db: Database, user: AppUser, fn: (tx: Queryable) => Promise<T>): Promise<T> {
   try {
     return await withUserTransaction(db, user, fn);
   } catch (error) {
@@ -60,7 +60,7 @@ async function run<T>(db: Database, user: AppUser, fn: (tx: Queryable) => Promis
 }
 
 /** Fails when an UPDATE/DELETE touched nothing (not found or not permitted by RLS). */
-function touched(r: { affectedRows?: number }) {
+export function touched(r: { affectedRows?: number }) {
   if ((r.affectedRows ?? 0) === 0) throw new ConstructionWriteError("Record not found, or you do not have permission to change it.");
 }
 

@@ -13,6 +13,7 @@ import {
   saveWorkfrontCheck,
 } from "@/lib/services/construction/construction-mutations";
 import { uuid } from "@/lib/services/import/request-validation";
+import { deleteMaterialItem, recordMaterialMovement, saveMaterialItem } from "@/lib/services/materials/material-mutations";
 import { requireAccess } from "../../_shared/access";
 import { handleError, jsonError } from "../../_shared/http";
 
@@ -25,11 +26,19 @@ const WRITE_CHECK = {
   recovery: "manageControls",
   "recovery-approve": "approveRecovery",
   disciplines: "editActivities",
+  materials: "manageControls",
+  "material-movements": "manageControls",
+} as const;
+
+const DELETE_CHECK = {
+  quantities: "updateProgress",
+  "quantity-progress": "updateProgress",
+  materials: "manageControls",
 } as const;
 
 type Ctx = { params: Promise<{ resource: string }> };
 
-/** POST /api/construction/{quantities|quantity-progress|workfront|manpower|constraints|recovery|recovery-approve|disciplines} */
+/** POST /api/construction/{quantities|quantity-progress|workfront|manpower|constraints|recovery|recovery-approve|disciplines|materials|material-movements} */
 export async function POST(request: Request, { params }: Ctx) {
   try {
     const { resource } = await params;
@@ -61,6 +70,10 @@ export async function POST(request: Request, { params }: Ctx) {
         return Response.json({ ok: true });
       case "disciplines":
         return Response.json({ added: await addStandardDisciplines(db, user, projectId) });
+      case "materials":
+        return Response.json({ id: await saveMaterialItem(db, user, projectId, body) });
+      case "material-movements":
+        return Response.json({ id: await recordMaterialMovement(db, user, projectId, body) });
       default:
         return jsonError(404, `Unknown resource "${resource}".`);
     }
@@ -69,7 +82,7 @@ export async function POST(request: Request, { params }: Ctx) {
   }
 }
 
-/** DELETE /api/construction/{quantities|quantity-progress}?project=&id= */
+/** DELETE /api/construction/{quantities|quantity-progress|materials}?project=&id= */
 export async function DELETE(request: Request, { params }: Ctx) {
   try {
     const { resource } = await params;
@@ -78,10 +91,12 @@ export async function DELETE(request: Request, { params }: Ctx) {
     const id = String(url.searchParams.get("id") ?? "");
     const db = await getDatabase();
     const user = await getCurrentUser();
-    await requireAccess(db, user, projectId, "updateProgress", `delete ${resource}`);
+    const check = DELETE_CHECK[resource as keyof typeof DELETE_CHECK];
+    if (!check) return jsonError(404, `Cannot delete "${resource}".`);
+    await requireAccess(db, user, projectId, check, `delete ${resource}`);
     if (resource === "quantities") await deleteQuantity(db, user, projectId, id);
     else if (resource === "quantity-progress") await deleteQuantityProgress(db, user, projectId, id);
-    else return jsonError(404, `Cannot delete "${resource}".`);
+    else await deleteMaterialItem(db, user, projectId, id);
     return new Response(null, { status: 204 });
   } catch (error) {
     return handleError(error);

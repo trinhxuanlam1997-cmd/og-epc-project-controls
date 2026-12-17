@@ -14,6 +14,9 @@ import { WORKFRONT_CONDITIONS, manpowerShortage, totalsByGroup } from "@/lib/dom
 import { buildNarrative, type DelayedCriticalActivity } from "@/lib/domain/reporting/narrative";
 import { inPeriod, periodProgress, resolvePeriod, type ReportKind } from "@/lib/domain/reporting/periods";
 import { equipmentSummary, hseSummary, type HseRecord } from "@/lib/domain/reporting/site-metrics";
+import { MATERIAL_STATUS_LABEL } from "@/lib/domain/materials/material-readiness";
+import { ACTIVE_RISK_STATUSES, PROBABILITY_PERCENT, RISK_RATING_LABEL, assessmentAt, type RiskReviewInput } from "@/lib/domain/risks/risk-register";
+import type { RiskStatus } from "@/lib/types/database";
 import type { IsoDate } from "@/lib/types/project";
 import { getConstructionData, type ConstraintView } from "../construction/construction-service";
 import { getDashboard } from "../dashboard/dashboard-service";
@@ -74,7 +77,7 @@ export async function buildReport(db: Database, user: AppUser, req: ReportReques
   const schedule = isCurrent ? analysis : null;
 
   const extra = await withUserTransaction(db, user, async (tx) => {
-    const [project, settings, activities, areas, sites, equipment, risks] = await Promise.all([
+    const [project, settings, activities, areas, sites, equipment, risks, reviews, actions] = await Promise.all([
       tx.query<{ client: string | null; location: string | null }>("select client, location from public.projects where id = $1", [req.projectId]),
       tx.query<{ report_logo: string | null }>("select report_logo from public.project_settings where project_id = $1", [req.projectId]),
       tx.query<{ id: string; activity_id: string; discipline_id: string | null; area_id: string | null; contractor_id: string | null }>(
@@ -94,13 +97,32 @@ export async function buildReport(db: Database, user: AppUser, req: ReportReques
         [req.projectId, period.start, period.end],
       ),
       tx.query<Record<string, unknown>>(
-        `select code, title, category, probability, impact, risk_score, status::text, owner, mitigation_plan, target_date::text, identified_date::text,
-                closed_date::text, discipline_id, area_id
+        `select id, code, title, category, probability, impact, risk_score, status::text, owner, mitigation_plan, target_date::text, identified_date::text,
+                closed_date::text, discipline_id, area_id, activity_id
          from public.risks where project_id = $1 order by risk_score desc, code`,
         [req.projectId],
       ),
+      tx.query<{ risk_id: string; review_date: string; created_at: string; probability: number; impact: number; status: RiskStatus; days: number | null; cost: number | null }>(
+        `select risk_id, review_date::text, created_at::text, probability, impact, status::text as status, schedule_impact_days::float8 as days, cost_impact::float8 as cost
+         from public.risk_reviews where project_id = $1 and review_date <= $2`,
+        [req.projectId, req.dataDate],
+      ),
+      tx.query<{ risk_id: string; action: string; owner: string; due_date: string; status: string; completed_date: string | null }>(
+        "select risk_id, action, owner, due_date::text, status::text, completed_date::text from public.risk_actions where project_id = $1 order by due_date",
+        [req.projectId],
+      ),
     ]);
-    return { project: project.rows[0], logo: settings.rows[0]?.report_logo ?? null, activities: activities.rows, areas: areas.rows, sites: sites.rows, equipment: equipment.rows, risks: risks.rows };
+    return {
+      project: project.rows[0],
+      logo: settings.rows[0]?.report_logo ?? null,
+      activities: activities.rows,
+      areas: areas.rows,
+      sites: sites.rows,
+      equipment: equipment.rows,
+      risks: risks.rows,
+      reviews: reviews.rows,
+      actions: actions.rows,
+    };
   });
 
   // Dimension lookups and scope.
@@ -210,7 +232,7 @@ export async function buildReport(db: Database, user: AppUser, req: ReportReques
     openList: openConstraints,
     closedInPeriodList: scopedConstraints.filter((c) => inPeriod(c.actualClearanceDate, period)).map(constraintLine),
   };
-  dataBasis.push("Constraints and risks: register status at the data date (identified on or before it; cleared after it = still open).");
+  dataBasis.push("Constraints and risks: register status at the data date (identified on or before it; cleared after it = still open). Risk assessment = latest dated review on or before the data date; mitigation actions overdue = due before the data date and not completed by it.");
 
   // ---- Workfront (current register only) ------------------------------------------------------
   const workfrontRows = construction.workfront.filter((w) => inScopeUuid(w.activity.id));
@@ -498,24 +520,96 @@ export async function buildReport(db: Database, user: AppUser, req: ReportReques
   const riskRows = extra.risks
     .filter((r) => compareDates(String(r.identified_date), req.dataDate) <= 0)
     .filter((r) => !dashboard.filtered || recordMatches({ disciplineId: (r.discipline_id as string | null) ?? null, areaId: (r.area_id as string | null) ?? null, contractorId: null }, { ...filter, contractorId: null }, areaParents));
-  const openRisk = (r: Record<string, unknown>) => r.status !== "CLOSED" && !(r.closed_date && compareDates(String(r.closed_date), req.dataDate) <= 0);
+  // Assessment at the data date = latest dated review on or before it (risk review history);
+  // a risk without review falls back to its register values (closed after the data date = still open).
+  const reviewsByRisk = new Map<string, RiskReviewInput[]>();
+  for (const v of extra.reviews) {
+    const list = reviewsByRisk.get(v.risk_id) ?? [];
+    list.push({ reviewDate: v.review_date, recordedAt: v.created_at, probability: v.probability, impact: v.impact, status: v.status, scheduleImpactDays: v.days, costImpact: v.cost });
+    reviewsByRisk.set(v.risk_id, list);
+  }
+  const assessed = riskRows.map((r) => {
+    const reviews = reviewsByRisk.get(String(r.id)) ?? [];
+    const at = assessmentAt(reviews, req.dataDate);
+    const atStart = assessmentAt(reviews, addDays(period.start, -1));
+    const fallbackStatus: RiskStatus = r.status === "CLOSED" && !(r.closed_date && compareDates(String(r.closed_date), req.dataDate) <= 0) ? "OPEN" : (r.status as RiskStatus);
+    const probability = at?.probability ?? Number(r.probability);
+    const impact = at?.impact ?? Number(r.impact);
+    const score = probability * impact;
+    return {
+      row: r,
+      probability,
+      impact,
+      score,
+      status: at?.status ?? fallbackStatus,
+      rating: at?.rating ?? (score >= 20 ? "EXTREME" : score >= 10 ? "HIGH" : score >= 5 ? "MEDIUM" : "LOW"),
+      scheduleImpactDays: at ? at.scheduleImpactDays : ((r.schedule_impact_days as number | null) ?? null),
+      scoreChange: atStart ? score - atStart.score : null,
+    };
+  });
+  const activeRisks = assessed.filter((a) => (ACTIVE_RISK_STATUSES as readonly string[]).includes(a.status)).sort((a, b) => b.score - a.score || String(a.row.code).localeCompare(String(b.row.code)));
+  const activityCode = new Map(extra.activities.map((a) => [a.id, a.activity_id]));
+  const riskById = new Map(riskRows.map((r) => [String(r.id), r]));
   const risks: ReportModel["risks"] = {
-    open: riskRows.filter(openRisk).length,
-    highScore: riskRows.filter((r) => openRisk(r) && Number(r.risk_score) >= 15).length,
-    byStatus: ["OPEN", "MITIGATING", "OCCURRED", "CLOSED"].map((s) => ({ status: s, count: riskRows.filter((r) => r.status === s).length })),
-    top: riskRows.filter(openRisk).slice(0, 10).map((r) => ({
-      code: String(r.code),
-      title: String(r.title),
-      category: (r.category as string | null) ?? null,
-      probability: Number(r.probability),
-      impact: Number(r.impact),
-      score: Number(r.risk_score),
-      status: String(r.status),
-      owner: (r.owner as string | null) ?? null,
-      mitigation: (r.mitigation_plan as string | null) ?? null,
-      targetDate: (r.target_date as string | null) ?? null,
+    open: activeRisks.length,
+    highScore: activeRisks.filter((a) => a.score >= 15).length,
+    byStatus: ["OPEN", "MITIGATING", "OCCURRED", "CLOSED"].map((s) => ({ status: s, count: assessed.filter((a) => a.status === s).length })),
+    top: activeRisks.slice(0, 10).map((a) => ({
+      code: String(a.row.code),
+      title: String(a.row.title),
+      category: (a.row.category as string | null) ?? null,
+      probability: a.probability,
+      impact: a.impact,
+      score: a.score,
+      status: a.status,
+      owner: (a.row.owner as string | null) ?? null,
+      mitigation: (a.row.mitigation_plan as string | null) ?? null,
+      targetDate: (a.row.target_date as string | null) ?? null,
+      rating: RISK_RATING_LABEL[a.rating as keyof typeof RISK_RATING_LABEL],
+      scoreChange: a.scoreChange,
+      scheduleImpactDays: a.scheduleImpactDays,
+      activityId: a.row.activity_id ? (activityCode.get(String(a.row.activity_id)) ?? null) : null,
     })),
+    expectedDelayDays: round(activeRisks.reduce((sum, a) => sum + ((PROBABILITY_PERCENT[a.probability] ?? 0) / 100) * (a.scheduleImpactDays ?? 0), 0)) ?? 0,
+    // Overdue at the data date: due before it and not completed / cancelled on or before it.
+    overdueActions: extra.actions
+      .filter((x) => riskById.has(x.risk_id) && compareDates(x.due_date, req.dataDate) < 0 && !(x.completed_date && compareDates(x.completed_date, req.dataDate) <= 0))
+      .map((x) => {
+        const r = riskById.get(x.risk_id)!;
+        return { riskCode: String(r.code), riskTitle: String(r.title), action: x.action, owner: x.owner, dueDate: x.due_date, daysOverdue: diffDays(x.due_date, req.dataDate), status: x.status };
+      })
+      .sort((a, b) => b.daysOverdue - a.daysOverdue),
   };
+
+  // Material shortage: current state (need dates come from the current schedule).
+  const materialItems = construction.materials.items.filter((m) => inScopeUuid(m.activity.id));
+  const materials: ReportModel["materials"] = isCurrent
+    ? {
+        available: true,
+        items: materialItems.length,
+        ready: materialItems.filter((m) => m.metrics.status === "READY").length,
+        late: materialItems.filter((m) => m.metrics.status === "LATE").length,
+        atRisk: materialItems.filter((m) => m.metrics.status === "AT_RISK").length,
+        readinessPercent: materialItems.length ? round((materialItems.filter((m) => m.metrics.status === "READY").length / materialItems.length) * 100) : null,
+        lookaheadTo,
+        shortages: materialItems
+          .filter((m) => m.metrics.shortage > 0 && m.needDate !== null && compareDates(m.needDate, lookaheadTo) <= 0)
+          .sort((a, b) => compareDates(a.needDate!, b.needDate!) || a.code.localeCompare(b.code))
+          .map((m) => ({
+            code: m.code,
+            description: m.description,
+            activityId: m.activity.activityId,
+            discipline: m.disciplineName,
+            uom: m.uom,
+            required: m.requiredQuantity,
+            received: m.metrics.received,
+            shortage: m.metrics.shortage,
+            needDate: m.needDate,
+            eta: m.eta,
+            status: MATERIAL_STATUS_LABEL[m.metrics.status],
+          })),
+      }
+    : unavailable("Material readiness is produced at the current schedule data date (need dates come from the current schedule).");
   const scheduleVariance: ReportModel["scheduleVariance"] = {
     overall: progress.variance,
     byDiscipline: disciplines.filter((d) => d.hasActivities).map((d) => ({ label: d.label, variance: d.variance, weight: d.weight })),
@@ -542,6 +636,11 @@ export async function buildReport(db: Database, user: AppUser, req: ReportReques
     manpower: manpowerTotals ? { planned: manpowerTotals.planned, actual: manpowerTotals.actual, shortage: manpowerTotals.shortage } : null,
     productivity: { factor: productivity.factor, periodManhours: productivity.actualManhours },
     constraints: { open: constraints.open, overdue: constraints.overdue, onCritical: constraints.onCritical, raisedInPeriod: constraints.raisedInPeriod, closedInPeriod: constraints.closedInPeriod },
+    materials: kind !== "DAILY" && materials && "items" in materials ? { items: materials.items, late: materials.late, shortItems: materials.shortages.length, lookaheadTo: materials.lookaheadTo } : null,
+    risks:
+      kind !== "DAILY" && risks
+        ? { active: risks.open, extremeOrHigh: activeRisks.filter((a) => a.rating === "EXTREME" || a.rating === "HIGH").length, expectedDelayDays: risks.expectedDelayDays ?? 0, overdueActions: risks.overdueActions?.length ?? 0 }
+        : null,
     recovery: isCurrent ? { active: recoveryReported.filter((r) => r.status !== "COMPLETED").length, behind: recoveryReported.filter((r) => r.status !== "COMPLETED" && r.tracking.onTrack === false).length, awaitingApproval: recoveryInScope.filter((r) => r.status === "PROPOSED").length } : null,
     hse: hseFacts ? { lti: hseFacts.lti, recordable: hseFacts.recordable, firstAid: hseFacts.firstAid, nearMiss: hseFacts.nearMiss, manhours: hseFacts.manhours } : null,
     dataGaps,
@@ -570,9 +669,9 @@ export async function buildReport(db: Database, user: AppUser, req: ReportReques
   if (kind === "DAILY") {
     Object.assign(model, { productivity, manpower, equipment, hse, keyActivities, workfrontIssues });
   } else if (kind === "WEEKLY") {
-    Object.assign(model, { sCurve: dashboard.sCurve, disciplines, critical, milestones, manpower, productivity, recovery, lookahead, workfrontIssues });
+    Object.assign(model, { sCurve: dashboard.sCurve, disciplines, critical, milestones, manpower, productivity, recovery, lookahead, workfrontIssues, materials, risks });
   } else {
-    Object.assign(model, { sCurve: dashboard.sCurve, disciplines, baseline, scheduleVariance, criticalPath, milestones, manpower, productivity, delays, recovery, risks, hse });
+    Object.assign(model, { sCurve: dashboard.sCurve, disciplines, baseline, scheduleVariance, criticalPath, milestones, manpower, productivity, delays, recovery, materials, risks, hse });
   }
   return model;
 }

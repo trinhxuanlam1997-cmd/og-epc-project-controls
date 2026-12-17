@@ -128,6 +128,16 @@ describe("automated narrative", () => {
     expect(none.map((s) => s.text)).toEqual(["Progress is not reported: no approved weighting configuration.", "Equipment: no confirmed daily site record for the period."]);
   });
 
+  it("reports material shortage and risks only when they are provided, with evidence", () => {
+    expect([...byKey(base).keys()].some((k) => k.startsWith("materials") || k.startsWith("risks"))).toBe(false);
+    const n = byKey({ ...base, materials: { items: 40, late: 2, shortItems: 5, lookaheadTo: "2026-12-25" }, risks: { active: 9, extremeOrHigh: 3, expectedDelayDays: 12.34, overdueActions: 4 } });
+    expect(n.get("materials-short")).toMatchObject({ tone: "negative", text: "5 material items not fully received with a need date up to 2026-12-25, 2 already late.", evidence: ["40 MTO items tracked"] });
+    expect(n.get("risks-active")).toMatchObject({ tone: "warning", text: "9 active risks (3 Extreme / High); 4 mitigation actions overdue.", evidence: ["Expected schedule delay Σ probability × impact: 12.3 days"] });
+    const ok = byKey({ ...base, materials: { items: 3, late: 0, shortItems: 0, lookaheadTo: "2026-12-25" }, risks: { active: 0, extremeOrHigh: 0, expectedDelayDays: 0, overdueActions: 0 } });
+    expect(ok.get("materials-ok")?.tone).toBe("positive");
+    expect(ok.has("risks-active")).toBe(false);
+  });
+
   it("positive statements when nothing is late", () => {
     const n = byKey({ ...base, critical: { criticalCount: 3, delayed: [] }, workfront: { activities: 4, notReady: 0, blockingByCondition: [] }, milestones: { total: 3, overdue: 0, delayed: 0, achievedInPeriod: 0 }, constraints: { open: 0, overdue: 0, onCritical: 0, raisedInPeriod: 0, closedInPeriod: 0 }, hse: { lti: 1, recordable: 1, firstAid: 0, nearMiss: 0, manhours: 1000 } });
     expect(n.has("critical-ok")).toBe(true);

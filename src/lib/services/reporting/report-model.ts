@@ -240,6 +240,22 @@ export interface RiskLine {
   owner: string | null;
   mitigation: string | null;
   targetDate: IsoDate | null;
+  /** Rating of the assessment at the data date (absent in revisions generated before Phase 12). */
+  rating?: string;
+  /** Score change over the report period (null = not assessed at the period start). */
+  scoreChange?: number | null;
+  scheduleImpactDays?: number | null;
+  activityId?: string | null;
+}
+
+export interface RiskActionLine {
+  riskCode: string;
+  riskTitle: string;
+  action: string;
+  owner: string;
+  dueDate: IsoDate;
+  daysOverdue: number;
+  status: string;
 }
 
 export interface RiskSection {
@@ -247,6 +263,34 @@ export interface RiskSection {
   highScore: number;
   byStatus: Array<{ status: string; count: number }>;
   top: RiskLine[];
+  /** Σ probability × schedule impact of the active risks (days). */
+  expectedDelayDays?: number;
+  overdueActions?: RiskActionLine[];
+}
+
+export interface MaterialShortageLine {
+  code: string;
+  description: string;
+  activityId: string;
+  discipline: string;
+  uom: string;
+  required: number;
+  received: number;
+  shortage: number;
+  needDate: IsoDate | null;
+  eta: IsoDate | null;
+  status: string;
+}
+
+export interface MaterialSection {
+  items: number;
+  ready: number;
+  late: number;
+  atRisk: number;
+  readinessPercent: number | null;
+  /** Items not fully received whose need date falls within the look-ahead (or is already past). */
+  shortages: MaterialShortageLine[];
+  lookaheadTo: IsoDate;
 }
 
 export interface ScheduleVarianceSection {
@@ -292,6 +336,7 @@ export interface ReportModel {
   criticalPath?: Maybe<CriticalPathSection & { available: true }>;
   delays?: Maybe<{ available: true; items: DelayLine[] }>;
   risks?: RiskSection;
+  materials?: Maybe<MaterialSection & { available: true }>;
 }
 
 export function isAvailable<T extends object>(s: T | Unavailable | undefined): s is T {

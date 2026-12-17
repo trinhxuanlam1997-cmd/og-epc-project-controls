@@ -19,9 +19,19 @@ import {
   WORKFRONT_CONDITIONS,
 } from "@/lib/domain/construction/registers";
 import { manpowerHistogram, type ManpowerPoint } from "@/lib/domain/dashboard/manpower";
+import {
+  activityMaterialReadiness,
+  materialMetrics,
+  readinessCurve,
+  type ActivityMaterialReadiness,
+  type MaterialMetrics,
+  type MaterialMovement,
+  type MaterialStatus,
+  type ReadinessCurvePoint,
+} from "@/lib/domain/materials/material-readiness";
 import { NO_FILTER } from "@/lib/domain/dashboard/filters";
 import { addDays, compareDates } from "@/lib/domain/dates";
-import type { ActivityStatus, QuantityUom, ReadinessStatus, RecoveryStatus, WorkfrontCondition } from "@/lib/types/database";
+import type { ActivityStatus, MaterialCategory, MaterialTransactionKind, MaterialUom, QuantityUom, ReadinessStatus, RecoveryStatus, WorkfrontCondition } from "@/lib/types/database";
 import type { IsoDate } from "@/lib/types/project";
 import { loadSchedule } from "../schedule/schedule-repository";
 import { analyseSchedule, type ScheduleAnalysis } from "../schedule/schedule-analysis-service";
@@ -81,6 +91,50 @@ export interface WorkfrontRow {
   checks: Partial<Record<WorkfrontCondition, { status: ReadinessStatus; requiredDate: IsoDate | null; readyDate: IsoDate | null; responsible: string | null; remarks: string | null }>>;
   readiness: ReadinessResult;
   weeksToStart: number | null;
+  /** Material readiness of the activity's MTO items (suggestion for MATERIAL; never written). */
+  material: ActivityMaterialReadiness | null;
+}
+
+export interface MaterialMovementView {
+  id: string;
+  kind: MaterialTransactionKind;
+  date: IsoDate;
+  quantity: number;
+  reference: string | null;
+  remarks: string | null;
+  reversesId: string | null;
+  /** True when a later reversal cancels this entry. */
+  reversed: boolean;
+  enteredAt: string;
+}
+
+export interface MaterialView {
+  id: string;
+  code: string;
+  description: string;
+  category: MaterialCategory;
+  uom: MaterialUom;
+  requiredQuantity: number;
+  /** Need date used: the entered one, or the start of the activity (website CPM). */
+  needDate: IsoDate | null;
+  needDateEntered: IsoDate | null;
+  supplier: string | null;
+  poNumber: string | null;
+  poDate: IsoDate | null;
+  eta: IsoDate | null;
+  remarks: string | null;
+  activity: ActivityOption;
+  disciplineName: string;
+  areaCode: string;
+  metrics: MaterialMetrics;
+  movements: MaterialMovementView[];
+}
+
+export interface MaterialSummary {
+  items: MaterialView[];
+  statusCounts: Record<MaterialStatus, number>;
+  byDiscipline: Array<{ key: string; label: string; items: number; ready: number; late: number; atRisk: number }>;
+  curve: ReadinessCurvePoint[];
 }
 
 export interface ManpowerEntry {
@@ -163,6 +217,7 @@ export interface ConstructionData {
   };
   constraints: ConstraintView[];
   recovery: RecoveryView[];
+  materials: MaterialSummary;
   thresholds: { critical: number; near: number };
 }
 
@@ -187,7 +242,7 @@ export async function getConstructionData(db: Database, user: AppUser, projectId
     const project = await header(tx, projectId);
     // A caller that already analysed the schedule (same user, same request) passes it in.
     const schedule = options.schedule ?? analyseSchedule(await loadSchedule(tx, projectId));
-    const [disc, areas, contractors, wbs, acts, cals, quantities, progress, checks, manpower, constraints, impacted, recovery] = await Promise.all([
+    const [disc, areas, contractors, wbs, acts, cals, quantities, progress, checks, manpower, constraints, impacted, recovery, materialRows, movementRows] = await Promise.all([
       tx.query<Option>("select id, code, name from public.disciplines where project_id = $1 order by sort_order, code", [projectId]),
       tx.query<Option>("select id, code, name from public.areas where project_id = $1 order by sort_order, code", [projectId]),
       tx.query<Option>("select id, code, name from public.subcontractors where project_id = $1 order by code", [projectId]),
@@ -226,6 +281,16 @@ export async function getConstructionData(db: Database, user: AppUser, projectId
         `select id, code, activity_id, wbs_id, action, original_finish::text, revised_finish::text, required_manpower, required_equipment, target_productivity::float8,
                 productivity_uom::text, responsible, status::text, due_date::text, approved_by_name, approved_at, remarks
          from public.recovery_actions where project_id = $1 order by code`,
+        [projectId],
+      ),
+      tx.query<Record<string, unknown>>(
+        `select id, activity_id, code, description, category::text, uom, required_quantity::float8, need_date::text, supplier, po_number, po_date::text, eta::text, remarks
+         from public.material_items where project_id = $1 order by code`,
+        [projectId],
+      ),
+      tx.query<Record<string, unknown>>(
+        `select id, material_id, kind::text, transaction_date::text, quantity::float8, reference, remarks, reverses_id, created_at
+         from public.material_transactions where project_id = $1 order by transaction_date, created_at`,
         [projectId],
       ),
     ]);
@@ -305,6 +370,79 @@ export async function getConstructionData(db: Database, user: AppUser, projectId
       quantityViews.flatMap((q) => q.records.filter((r) => !dataDate || compareDates(r.date, dataDate) <= 0).map((r) => ({ date: r.date, quantity: r.quantity, manhours: r.manhours, norm: q.normManhoursPerUnit }))),
     );
 
+    // Materials (MTO items and movements)
+    const movementsBy = new Map<string, MaterialMovementView[]>();
+    const reversedIds = new Set(movementRows.rows.filter((m) => m.reverses_id).map((m) => String(m.reverses_id)));
+    for (const m of movementRows.rows) {
+      const list = movementsBy.get(String(m.material_id)) ?? [];
+      list.push({
+        id: String(m.id),
+        kind: m.kind as MaterialTransactionKind,
+        date: String(m.transaction_date),
+        quantity: Number(m.quantity),
+        reference: s(m.reference),
+        remarks: s(m.remarks),
+        reversesId: s(m.reverses_id),
+        reversed: reversedIds.has(String(m.id)),
+        enteredAt: new Date(m.created_at as string).toISOString(),
+      });
+      movementsBy.set(String(m.material_id), list);
+    }
+    const materialDate = dataDate ?? "9999-12-31";
+    const materialItems: MaterialView[] = materialRows.rows.map((m) => {
+      const activity = activityById.get(String(m.activity_id))!;
+      const movements = movementsBy.get(String(m.id)) ?? [];
+      const needDateEntered = s(m.need_date);
+      // Default need date = start of the activity: the actual start once started (the CPM start of
+      // an activity in progress is the start of its remaining work), otherwise the CPM start.
+      const needDate = needDateEntered ?? (activity.status === "NOT_STARTED" ? activity.start : (s(actRow.get(activity.id)?.start_date) ?? activity.start));
+      const domainMoves: MaterialMovement[] = movements.map((x) => ({ id: x.id, kind: x.kind, date: x.date, quantity: x.quantity, reversesId: x.reversesId }));
+      return {
+        id: String(m.id),
+        code: String(m.code),
+        description: String(m.description),
+        category: m.category as MaterialCategory,
+        uom: m.uom as MaterialUom,
+        requiredQuantity: Number(m.required_quantity),
+        needDate,
+        needDateEntered,
+        supplier: s(m.supplier),
+        poNumber: s(m.po_number),
+        poDate: s(m.po_date),
+        eta: s(m.eta),
+        remarks: s(m.remarks),
+        activity,
+        disciplineName: activity.disciplineId ? (disciplineName.get(activity.disciplineId) ?? "—") : "No discipline",
+        areaCode: activity.areaId ? (areaCode.get(activity.areaId) ?? "—") : "—",
+        metrics: materialMetrics({ requiredQuantity: Number(m.required_quantity), needDate, eta: s(m.eta), movements: domainMoves }, materialDate),
+        movements,
+      };
+    });
+    const materialStatusesBy = new Map<string, MaterialStatus[]>();
+    for (const m of materialItems) materialStatusesBy.set(m.activity.id, [...(materialStatusesBy.get(m.activity.id) ?? []), m.metrics.status]);
+    const statusCounts: Record<MaterialStatus, number> = { READY: 0, LATE: 0, NO_NEED_DATE: 0, AT_RISK: 0, PARTIAL: 0, ON_ORDER: 0 };
+    for (const m of materialItems) statusCounts[m.metrics.status]++;
+    const materialByDiscipline = new Map<string, MaterialSummary["byDiscipline"][number]>();
+    for (const m of materialItems) {
+      const key = m.activity.disciplineId ?? "NONE";
+      const t = materialByDiscipline.get(key) ?? { key, label: m.disciplineName, items: 0, ready: 0, late: 0, atRisk: 0 };
+      t.items++;
+      if (m.metrics.status === "READY") t.ready++;
+      if (m.metrics.status === "LATE") t.late++;
+      if (m.metrics.status === "AT_RISK") t.atRisk++;
+      materialByDiscipline.set(key, t);
+    }
+    const curveDates = materialItems.flatMap((m) => [m.needDate, m.eta, ...m.movements.map((x) => x.date)]).filter((d): d is IsoDate => Boolean(d)).sort(compareDates);
+    const materialCurve =
+      dataDate && curveDates.length
+        ? readinessCurve(
+            materialItems.map((m) => ({ requiredQuantity: m.requiredQuantity, needDate: m.needDate, eta: m.eta, movements: m.movements.map((x) => ({ id: x.id, kind: x.kind, date: x.date, quantity: x.quantity, reversesId: x.reversesId })), metrics: m.metrics })),
+            dataDate,
+            curveDates[0]!,
+            curveDates.at(-1)!,
+          )
+        : [];
+
     // Workfront (unfinished activities with checks, or construction activities starting in the look-ahead)
     const checksBy = new Map<string, WorkfrontRow["checks"]>();
     for (const c of checks.rows) {
@@ -315,7 +453,7 @@ export async function getConstructionData(db: Database, user: AppUser, projectId
     const constructionDisciplineIds = new Set(disc.rows.filter((d) => CONSTRUCTION_DISCIPLINES.some((c) => c.code === d.code)).map((d) => d.id));
     const lookaheadEnd = dataDate ? addDays(dataDate, (options.lookaheadWeeks ?? 52) * 7) : null;
     const workfront: WorkfrontRow[] = activities
-      .filter((a) => a.status !== "COMPLETED" && (checksBy.has(a.id) || (a.disciplineId && constructionDisciplineIds.has(a.disciplineId))))
+      .filter((a) => a.status !== "COMPLETED" && (checksBy.has(a.id) || materialStatusesBy.has(a.id) || (a.disciplineId && constructionDisciplineIds.has(a.disciplineId))))
       .filter((a) => !lookaheadEnd || !a.start || compareDates(a.start, lookaheadEnd) <= 0)
       .map((a) => {
         const c = checksBy.get(a.id) ?? {};
@@ -326,6 +464,7 @@ export async function getConstructionData(db: Database, user: AppUser, projectId
           checks: c,
           readiness: activityReadiness(Object.entries(c).map(([condition, v]) => ({ condition: condition as WorkfrontCondition, status: v!.status }))),
           weeksToStart: dataDate && a.start ? Math.max(0, Math.ceil((Date.parse(a.start) - Date.parse(dataDate)) / (7 * 86_400_000))) : null,
+          material: activityMaterialReadiness(materialStatusesBy.get(a.id) ?? []),
         };
       })
       .sort((x, y) => (x.activity.start ?? "").localeCompare(y.activity.start ?? "") || x.activity.activityId.localeCompare(y.activity.activityId));
@@ -447,6 +586,7 @@ export async function getConstructionData(db: Database, user: AppUser, projectId
       },
       constraints: constraintViews,
       recovery: recoveryViews,
+      materials: { items: materialItems, statusCounts, byDiscipline: [...materialByDiscipline.values()].sort((a, b) => a.label.localeCompare(b.label)), curve: materialCurve },
       thresholds,
     };
   });

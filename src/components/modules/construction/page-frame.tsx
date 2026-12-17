@@ -22,7 +22,7 @@ export function ConstructionPageFrame({ title, description, load, children }: { 
           </div>
         )}
       </div>
-      {load.kind === "ok" && load.isSample && <Notice tone="warning">SAMPLE DATA project: construction quantities, workfront, manpower, constraints and recovery actions are generated for demonstration.</Notice>}
+      {load.kind === "ok" && load.isSample && <Notice tone="warning">SAMPLE DATA project: construction quantities, materials, workfront, manpower, constraints and recovery actions are generated for demonstration.</Notice>}
       {load.kind === "error" && <Notice tone="error">The construction data could not be loaded. See the server log.</Notice>}
       {load.kind === "empty" && <NoData message="No project is available." />}
       {load.kind === "ok" && load.data.activities.length === 0 && <NoData message="The project has no activities. Import a schedule first: construction records are linked to activities." />}

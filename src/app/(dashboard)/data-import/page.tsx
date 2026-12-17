@@ -1,5 +1,5 @@
 import { PageHeader } from "@/components/shared/page-header";
-import { ImportWizard } from "@/components/modules/data-import/import-wizard";
+import { DataImportTabs } from "@/components/modules/data-import/data-import-tabs";
 import { Notice } from "@/components/modules/data-import/controls";
 import { getModule } from "@/config/navigation";
 import { getCurrentUser } from "@/lib/auth/current-user";
@@ -26,12 +26,15 @@ export default async function DataImportPage({ searchParams }: PageProps) {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={`${moduleDef.title} – Excel (P6) Import / Export`} description="Import schedules from the P6-aligned Excel template with validation, preview and history; export schedule reports." />
-      <Notice tone="info">
-        Data on this page is stored in the database (local development database until Supabase is connected). The dashboards still show SAMPLE DATA;
-        connecting them to imported schedules is part of the next phases.
-      </Notice>
-      {loadError ? <Notice tone="error">{loadError}</Notice> : <ImportWizard initialProjects={projects} initialProjectId={initial} />}
+      <PageHeader
+        title={`${moduleDef.title} – Import / Export`}
+        description="Import schedules (P6-aligned Excel template, Primavera P6 XER / XML) or site & register data (quantities, manpower, site records, equipment, materials, risks) with validation, preview and history; export schedule reports."
+      />
+      {loadError ? (
+        <Notice tone="error">{loadError}</Notice>
+      ) : (
+        <DataImportTabs projects={projects} initialProjectId={initial} initialTab={(await searchParams).tab === "register" ? "REGISTER" : "SCHEDULE"} />
+      )}
     </div>
   );
 }

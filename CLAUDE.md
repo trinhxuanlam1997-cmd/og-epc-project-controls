@@ -115,18 +115,21 @@ src/
       construction/     # Phase 7: quantities (productivity, forecast completion), registers (readiness, shortage, constraint/recovery tracking)
       security/         # Phase 9: permissions (vai trò, ma trận mặc định, chống leo thang quyền), password-policy (+ lockout)
       reporting/        # Phase 8: kỳ báo cáo (daily/weekly/month-to-date), HSE (LTIFR/TRIR), equipment, automated narrative
-    services/    # project-options (header từ DB), context-service, import/, export/, progress/, dashboard/, schedule/ (CPM analysis, snapshots), construction/ (đọc + ghi có kiểm tra), reporting/ (report-builder, revision + site record, params/loader)
+      materials/        # Phase 12: material-readiness (balance, status, shortage, readiness curve, look-ahead)
+      risks/            # Phase 12: risk-register (score / rating, assessment theo ngày, matrix 5×5, trend, action timing)
+    services/    # project-options (header từ DB), context-service, import/, export/, progress/, dashboard/, schedule/ (CPM analysis, snapshots), construction/ (đọc + ghi có kiểm tra), reporting/ (report-builder, revision + site record, params/loader), materials/, risks/ (register + mutations), import/register-import-service (site & register data)
     sample-data/ # SAMPLE DATA sinh tất định (seeded) — luôn gắn nhãn SAMPLE DATA trên UI; p6-sample.ts = file P6 mẫu (XER + XML, có scheduler độc lập)
     navigation/  # Chọn project / reporting date từ URL (?project=…&date=…)
     constants/   # Thứ tự discipline, phase labels
     theme/       # Màu biểu đồ (đồng bộ với globals.css)
     types/       # Kiểu dữ liệu dùng chung (project.ts = view model, database.ts = row types của DB)
     validation/  # Quy tắc toàn vẹn dữ liệu (pure) dùng trước khi ghi DB: schedule-integrity.ts + integrity-rules.ts
-    seed/        # Sinh SEED DATA cho DB từ sample-data (UUID tất định) + render SQL
+    seed/        # Sinh SEED DATA cho DB từ sample-data (UUID tất định) + render SQL (+ material-seed, risk-seed)
     importers/   # Import thuần (không DB): đọc workbook, định nghĩa sheet/field, mapping, parse, import-plan (validate + diff)
+      register/  # Phase 12: 7 sheet site & register data (R1_Quantities … R7_Risks), register-plan (validate theo quy tắc nhập tay)
       p6/        # Phase 11: xer-reader, xml-parser (an toàn, không DOCTYPE) + xml-reader, p6-calendar (clndr_data), p6-convert (P6 → sheet mẫu)
       schedule-source.ts  # Chọn bộ đọc theo đuôi file (.xlsx / .xer / .xml)
-    exporters/   # ExcelJS: 5 báo cáo export (layout template, import lại được) + báo cáo lỗi import + report-export (Daily/Weekly/Monthly)
+    exporters/   # ExcelJS: 5 báo cáo export (layout template, import lại được) + báo cáo lỗi import + report-export (Daily/Weekly/Monthly) + register-template (template / SAMPLE site & register)
     db/          # Kết nối DB qua interface Database; local = PGlite (.data/pglite); withUserTransaction = RLS như Supabase
     auth/        # Phase 9: Supabase Auth + stand-in cục bộ (scrypt, session token băm), current-user, auth-service, supabase-admin (server-only, service role)
     format.ts    # Định dạng ngày (DD-Mon-YY), %, số
@@ -160,6 +163,7 @@ Trạng thái chọn (project, reporting date) nằm trên URL để mọi trang
 | Sinh lại `supabase/seed.sql` | `npm run db:seed` |
 | Sinh lại ERD + Data Dictionary | `npm run db:docs` |
 | Sinh lại file P6 mẫu (XER + XML) | `npm run p6:samples` |
+| Sinh lại template / SAMPLE site & register data | `npm run register:templates` |
 | Benchmark hiệu năng (ghi docs/acceptance/performance-results.json) | `npm run perf` (PowerShell: `$env:PERF_SIZES="1000:2500"` để chọn cỡ) |
 
 Ghi chú môi trường: đường dẫn project chứa ký tự `&` nên các script gọi trực tiếp `node node_modules/...` thay vì shim `.bin` của Windows. Next.js 16 không còn `next lint` — dùng ESLint flat config (`eslint.config.mjs`).
@@ -183,6 +187,13 @@ Quy ước Schedule Analysis & CPM (Phase 6):
 - Luôn hiển thị phân biệt P6 Critical Flag / P6 TF / Website flag. Không tuyên bố tương đương P6: chỉ nói "khớp giá trị P6 đã import của schedule này" khi đối chiếu khớp 100% và mạng hợp lệ; luôn liệt kê tính năng chưa hỗ trợ (giờ, constraints, LOE, Actual Dates option…).
 - Ngoại lệ logic (logic_exceptions) chỉ Admin / Planning Manager duyệt; khóa theo mã nghiệp vụ (rule + activity + related) nên giữ qua các lần import.
 - Mỗi lần import commit tự lưu một schedule version (schedule_snapshots, append-only); có thể lưu thủ công; so sánh hai version hoặc version với schedule hiện tại.
+
+Quy ước Material Readiness, Risk Register & import site data (Phase 12):
+- Material theo MTO item (material_items gắn activity bắt buộc); nhận / xuất / trả = material_transactions append-only (sửa = bút toán đảo). Issue ≤ receipt, return ≤ issue, receipt ≤ 150 % required, không sau Data Date. Need date = nhập tay, nếu không = start của activity (actual start nếu đã bắt đầu, CPM website nếu chưa). Workfront chỉ HIỂN THỊ gợi ý material (MTO x/y), không tự đổi điều kiện.
+- Risk: score = P × I (1–5); rating LOW 1–4 / MEDIUM 5–9 / HIGH 10–16 / EXTREME 20–25. Lịch sử đánh giá = risk_reviews (append-only); đổi P / I / status / impact → thêm review có ngày (≤ Data Date, ≥ review trước). Đánh giá tại một ngày = review mới nhất ≤ ngày đó. Active = OPEN / MITIGATING. Expected delay = Σ prob% {10,30,50,70,90} × schedule impact. Liên kết activity → TF / critical theo CPM website. Mitigation action: DONE / CANCELLED bắt buộc completed date; chỉ xóa action OPEN.
+- Quyền: material / risk = app.can_manage_controls (API "manageControls"); import site data = "importSchedule" + quyền của từng sheet (quantities / manpower / site / equipment = "updateProgress"; materials / risks = "manageControls").
+- Import "Site & register data" (Data Import → tab thứ hai, `/api/import/register/{inspect,preview,commit}`): cùng quy tắc nhập tay (`src/lib/importers/register/register-plan.ts`), mọi mặc định / chuyển đổi = WARNING; commit 1 transaction + advisory lock + stateToken; import_batches target REGISTER (MANPOWER nếu chỉ manpower), import_rows giữ dòng gốc. Site record import = DRAFT; ngày CONFIRMED bị từ chối. Template + SAMPLE: `npm run register:templates` → public/templates/OG_EPC_Site_Register_*.xlsx (test so khớp generator).
+- Báo cáo Weekly / Monthly: Material shortage (chỉ khi Data Date = hiện tại), Top risks (đánh giá tại Data Date), Overdue mitigation actions (due < Data Date, chưa xong tại Data Date) + câu narrative có evidence.
 
 Quy ước Primavera P6 Import (Phase 11):
 - File .xer / .xml đi cùng luồng import Excel: `convertP6` chuyển P6 thành các sheet mẫu (01_Activities (P6), 02_Relationships (P6), 04_WBS (P6), 05_Milestones (P6)) rồi validate / preview / commit như Excel. Mapping cột của sheet P6 do server tự tính (`p6Selections`), client chỉ chọn loại sheet. File nhiều project → chọn `p6Project` (mặc định project đầu + WARNING).

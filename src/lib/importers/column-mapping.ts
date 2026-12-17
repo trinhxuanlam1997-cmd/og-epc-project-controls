@@ -15,7 +15,7 @@ export function normalizeHeader(text: string): string {
     .trim();
 }
 
-export function autoMapColumns(def: SheetDef, headers: readonly HeaderCell[]): ColumnMapping {
+export function autoMapColumns(def: SheetDef<string>, headers: readonly HeaderCell[]): ColumnMapping {
   const byNormal = new Map<string, number>();
   for (const h of headers) {
     const n = normalizeHeader(h.label);
@@ -44,7 +44,7 @@ export function autoMapColumns(def: SheetDef, headers: readonly HeaderCell[]): C
 }
 
 /** Number of template fields whose label matches a header (for sheet detection). */
-function headerScore(def: SheetDef, headers: readonly HeaderCell[]): number {
+export function headerScore(def: SheetDef<string>, headers: readonly HeaderCell[]): number {
   const labels = new Set(headers.map((h) => normalizeHeader(h.label)));
   return def.fields.filter((f) => labels.has(normalizeHeader(f.label))).length;
 }

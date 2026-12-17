@@ -16,7 +16,8 @@
     "db:docs": "node --import ./scripts/register-ts.mjs scripts/generate-db-docs.mts",
     "test:db": "node node_modules/vitest/vitest.mjs run supabase/tests",
     "perf": "node node_modules/vitest/vitest.mjs run --config vitest.perf.config.mts",
-    "p6:samples": "node --import ./scripts/register-ts.mjs scripts/generate-p6-samples.mts"
+    "p6:samples": "node --import ./scripts/register-ts.mjs scripts/generate-p6-samples.mts",
+    "register:templates": "node --import ./scripts/register-ts.mjs scripts/generate-register-templates.mts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",

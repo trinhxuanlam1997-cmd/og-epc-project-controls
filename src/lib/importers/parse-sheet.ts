@@ -5,9 +5,9 @@ import type { SheetDef } from "./field-definitions";
 import type { ImportIssue, ParsedRow } from "./import-types";
 import { parseCell } from "./value-parsers";
 
-export interface ParsedSheet {
+export interface ParsedSheet<T extends string = SheetDef["type"]> {
   sheet: string;
-  def: SheetDef;
+  def: SheetDef<T>;
   mapping: ColumnMapping;
   /** Field key → column letter of the mapped column. */
   columns: Record<string, string | null>;
@@ -24,12 +24,12 @@ const KEY_FIELDS: Record<string, readonly string[]> = {
 };
 
 /** Business key of a parsed row, e.g. "PIP-001" or "PIP-001 → PIP-002". */
-export function recordKeyOf(def: SheetDef, values: ParsedRow["values"]): string | null {
-  const parts = (KEY_FIELDS[def.type] ?? []).map((k) => values[k]).filter((v) => v !== null && v !== undefined && v !== "");
+export function recordKeyOf(def: SheetDef<string>, values: ParsedRow["values"]): string | null {
+  const parts = (def.keyFields ?? KEY_FIELDS[def.type] ?? []).map((k) => values[k]).filter((v) => v !== null && v !== undefined && v !== "");
   return parts.length ? parts.map(String).join(" → ") : null;
 }
 
-export function parseSheet(sheet: SheetData, def: SheetDef, mapping: ColumnMapping): ParsedSheet {
+export function parseSheet<T extends string>(sheet: SheetData, def: SheetDef<T>, mapping: ColumnMapping): ParsedSheet<T> {
   const issues: ImportIssue[] = [];
   const rows: ParsedRow[] = [];
   const headerByIndex = new Map(sheet.headers.map((h) => [h.index, h]));

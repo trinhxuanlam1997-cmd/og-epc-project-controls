@@ -51,6 +51,10 @@ export interface NarrativeFacts {
   productivity: { factor: number | null; periodManhours: number } | null;
   constraints: { open: number; overdue: number; onCritical: number; raisedInPeriod: number; closedInPeriod: number } | null;
   recovery: { active: number; behind: number; awaitingApproval: number } | null;
+  /** Material items short within the look-ahead (null = not reported). Optional for older callers. */
+  materials?: { items: number; late: number; shortItems: number; lookaheadTo: string } | null;
+  /** Active risks at the data date (null = not reported). Optional for older callers. */
+  risks?: { active: number; extremeOrHigh: number; expectedDelayDays: number; overdueActions: number } | null;
   hse: { lti: number; recordable: number; firstAid: number; nearMiss: number; manhours: number } | null;
   /** Data not available for the report (shown as statements, never replaced by assumptions). */
   dataGaps: readonly string[];
@@ -208,6 +212,30 @@ export function buildNarrative(f: NarrativeFacts): NarrativeStatement[] {
       tone: r.behind > 0 ? "warning" : "neutral",
       text: `${plural(r.active, "recovery action")} active${r.behind > 0 ? `, ${r.behind} forecast later than the revised finish` : ""}${r.awaitingApproval > 0 ? `; ${r.awaitingApproval} awaiting approval` : ""}.`,
       evidence: [],
+    });
+  }
+
+  // 7b. Materials and risks.
+  if (f.materials && f.materials.items > 0) {
+    const m = f.materials;
+    out.push(
+      m.shortItems > 0 || m.late > 0
+        ? {
+            key: "materials-short",
+            tone: m.late > 0 ? "negative" : "warning",
+            text: `${plural(m.shortItems, "material item")} not fully received with a need date up to ${m.lookaheadTo}${m.late > 0 ? `, ${m.late} already late` : ""}.`,
+            evidence: [`${m.items} MTO items tracked`],
+          }
+        : { key: "materials-ok", tone: "positive", text: `No material shortage up to ${m.lookaheadTo}.`, evidence: [`${m.items} MTO items tracked`] },
+    );
+  }
+  if (f.risks && (f.risks.active > 0 || f.risks.overdueActions > 0)) {
+    const r = f.risks;
+    out.push({
+      key: "risks-active",
+      tone: r.extremeOrHigh > 0 || r.overdueActions > 0 ? "warning" : "neutral",
+      text: `${plural(r.active, "active risk")} (${r.extremeOrHigh} Extreme / High)${r.overdueActions > 0 ? `; ${plural(r.overdueActions, "mitigation action")} overdue` : ""}.`,
+      evidence: [`Expected schedule delay Σ probability × impact: ${r.expectedDelayDays.toFixed(1)} days`],
     });
   }
 

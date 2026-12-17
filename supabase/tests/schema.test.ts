@@ -17,7 +17,7 @@ const REQUIRED_TABLES = [
   "schedule_baselines", "baseline_activities",
   "progress_updates", "progress_snapshots", "import_batches",
   "manpower_updates", "constraints", "risks", "milestones",
-  "project_members", "calendar_exceptions", "audit_log", "import_rows", "p6_raw_records", "progress_weighting_configs", "progress_weights", "logic_exceptions", "schedule_snapshots", "schedule_snapshot_activities", "schedule_snapshot_relationships",
+  "project_members", "calendar_exceptions", "audit_log", "import_rows", "p6_raw_records", "material_items", "material_transactions", "risk_reviews", "risk_actions", "progress_weighting_configs", "progress_weights", "logic_exceptions", "schedule_snapshots", "schedule_snapshot_activities", "schedule_snapshot_relationships",
   "construction_quantities", "quantity_progress", "workfront_checks", "constraint_activities", "recovery_actions",
   "daily_site_records", "equipment_daily", "project_reports",
   "user_profiles", "role_permissions", "security_events",

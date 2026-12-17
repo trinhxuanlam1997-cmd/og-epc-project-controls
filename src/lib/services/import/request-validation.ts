@@ -2,7 +2,9 @@
 import { isIsoDate } from "@/lib/domain/dates";
 import { SHEET_DEFS } from "@/lib/importers/field-definitions";
 import { IMPORT_MODES, type ImportMode, type ImportSheetType } from "@/lib/importers/import-types";
+import { REGISTER_SHEET_DEFS, type RegisterSheetType } from "@/lib/importers/register/register-sheets";
 import type { ImportRequest, NewProjectInput } from "./import-service";
+import type { RegisterImportRequest } from "./register-import-service";
 
 export class BadRequestError extends Error {}
 
@@ -78,4 +80,25 @@ export function parseNewProject(json: unknown): NewProjectInput {
   const plannedFinishDate = isoDate(o.plannedFinishDate, "Planned finish date");
   if (plannedFinishDate < startDate) throw new BadRequestError("Planned finish date must be on or after the start date.");
   return { code, name: text(o.name, "Project name", 200), startDate, plannedFinishDate, client: optionalText(o.client, "Client", 200) };
+}
+
+/** Request of a "Site & register data" import (sheet types and column mapping checked here). */
+export function parseRegisterImportRequest(json: unknown): RegisterImportRequest {
+  const o = obj(json, "Request");
+  if (!Array.isArray(o.selections) || o.selections.length > 10) throw new BadRequestError("Sheet selection is invalid.");
+  const selections = o.selections.map((raw, i) => {
+    const s = obj(raw, `Sheet selection ${i + 1}`);
+    const type = text(s.type, "Sheet type");
+    if (!Object.hasOwn(REGISTER_SHEET_DEFS, type)) throw new BadRequestError(`Unknown sheet type "${type}".`);
+    const mappingIn = obj(s.mapping, "Column mapping");
+    const mapping: Record<string, number | null> = {};
+    for (const f of REGISTER_SHEET_DEFS[type as RegisterSheetType].fields) {
+      const col = mappingIn[f.key];
+      if (col === null || col === undefined) mapping[f.key] = null;
+      else if (typeof col === "number" && Number.isInteger(col) && col >= 1 && col <= 16384) mapping[f.key] = col;
+      else throw new BadRequestError(`Column mapping of "${f.label}" is invalid.`);
+    }
+    return { sheetName: text(s.sheetName, "Sheet name", 100), type: type as RegisterSheetType, mapping };
+  });
+  return { projectId: uuid(o.projectId, "Project"), fileName: text(o.fileName, "File name", 255), selections, notes: optionalText(o.notes, "Notes") };
 }

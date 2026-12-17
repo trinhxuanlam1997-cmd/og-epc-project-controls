@@ -72,6 +72,18 @@ describe("report content from confirmed data", () => {
     expect(isAvailable(rec) && rec.awaitingApproval.map((i) => i.status)).toEqual(["PROPOSED"]);
     // Delay causes: only recorded factors, else explicitly "not recorded".
     for (const s of r.narrative.filter((x) => x.key.startsWith("delay-factors-"))) expect(s.evidence.length).toBeGreaterThan(0);
+    // Phase 12: material shortage (look-ahead), top risks at the data date, overdue mitigation actions.
+    const mat = r.materials!;
+    expect(isAvailable(mat) && mat.items).toBeGreaterThan(0);
+    expect(isAvailable(mat) && mat.shortages.every((x) => x.shortage > 0 && x.needDate !== null && x.needDate <= mat.lookaheadTo)).toBe(true);
+    const risks = r.risks!;
+    expect(risks.top.length).toBeGreaterThan(0);
+    expect(risks.top.every((t) => t.rating && t.score === t.probability * t.impact && ["OPEN", "MITIGATING"].includes(t.status))).toBe(true);
+    expect(risks.top.map((t) => t.score)).toEqual([...risks.top.map((t) => t.score)].sort((a, b) => b - a));
+    expect(risks.overdueActions!.length).toBeGreaterThan(0);
+    expect(risks.overdueActions!.every((a) => a.dueDate < "2026-11-27" && a.daysOverdue > 0)).toBe(true);
+    expect(r.narrative.some((x) => x.key === "risks-active")).toBe(true);
+    expect(r.narrative.some((x) => x.key.startsWith("materials-"))).toBe(true);
   });
 
   it("monthly report: baseline vs current, CPA, delay analysis with evidence, risks", async () => {
@@ -88,6 +100,9 @@ describe("report content from confirmed data", () => {
     const r = await buildReport(db, planner, { projectId: gpp, kind: "WEEKLY", dataDate: "2026-10-30", filter: NO_FILTER });
     expect(r.critical).toMatchObject({ available: false });
     expect(r.recovery).toMatchObject({ available: false });
+    expect(r.materials).toMatchObject({ available: false });
+    // Risks use the review history at that date: no review after it is used.
+    expect(r.risks!.top.length).toBeGreaterThan(0);
     expect(r.narrative.some((s) => s.key.startsWith("gap-"))).toBe(true);
   });
 

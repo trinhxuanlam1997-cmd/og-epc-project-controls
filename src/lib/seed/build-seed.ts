@@ -49,6 +49,8 @@ import type {
 } from "@/lib/types/database";
 import type { Activity, Discipline, IsoDate, Milestone, ProjectDataset, ProjectPhase } from "@/lib/types/project";
 import { buildConstructionSeed, type ConstructionSeed } from "./construction-seed";
+import { buildMaterialSeed, type MaterialSeed } from "./material-seed";
+import { buildRiskSeed, type RiskSeed } from "./risk-seed";
 import { buildSiteSeed, type SiteSeed } from "./site-seed";
 import { deterministicUuid } from "./ids";
 import { createRandom } from "@/lib/sample-data/random";
@@ -238,6 +240,8 @@ interface ProjectSeed {
   milestones: MilestoneRow[];
   construction: ConstructionSeed;
   site: SiteSeed;
+  materials: MaterialSeed;
+  riskHistory: RiskSeed;
 }
 
 /** State of a schedule item (task or milestone) at a date, as recorded in progress history. */
@@ -803,6 +807,7 @@ export function buildProjectSeed(dataset: ProjectDataset, spec: SampleProjectSpe
     };
   });
   const construction = buildConstructionSeed({ dataset, projectId, id, activityUuid, periodEnds, constraints, seed: spec.seed + 7 });
+  const materials = buildMaterialSeed({ dataset, projectId, id, activityUuid, seed: spec.seed + 23 });
   const siteSeed = buildSiteSeed({ projectId, id, dataDate, manpower: manpower_updates, contractorOf: (d) => contractorOf(d as Discipline), seed: spec.seed + 19 });
 
   // --- risks -----------------------------------------------------------------------------------------
@@ -812,7 +817,14 @@ export function buildProjectSeed(dataset: ProjectDataset, spec: SampleProjectSpe
     const identified = addDays(riskWindowStart, Math.round((i / RISK_TEMPLATES.length) * riskWindow));
     const status: RiskRow["status"] = i === 3 || i === 5 ? "CLOSED" : i === 0 ? "MITIGATING" : "OPEN";
     const closed = status === "CLOSED" ? maxDate([identified, addDays(identified, 60)].filter((d) => compareDates(d, dataDate) <= 0)) : null;
-    const linked = dataset.activities.find((a) => a.discipline === r.discipline);
+    // Open risks are linked to an activity of their discipline that is not finished at the data date.
+    const ofDiscipline = dataset.activities.filter((a) => a.discipline === r.discipline);
+    const unfinished = ofDiscipline.filter((a) => compareDates(a.currentFinish, dataDate) > 0);
+    // When the discipline has finished, the risk threatens downstream work: any unfinished activity.
+    const anyUnfinished = dataset.activities.filter((a) => compareDates(a.currentFinish, addDays(dataDate, 30)) > 0);
+    const linked =
+      (status === "CLOSED" ? undefined : (unfinished.find((a) => compareDates(a.currentFinish, addDays(dataDate, 30)) > 0) ?? unfinished[0] ?? anyUnfinished[(i * 7) % Math.max(1, anyUnfinished.length)])) ??
+      ofDiscipline[0];
     return {
       id: id("risk", i + 1),
       project_id: projectId,
@@ -838,6 +850,8 @@ export function buildProjectSeed(dataset: ProjectDataset, spec: SampleProjectSpe
       cost_impact: r.cost,
     };
   });
+
+  const riskHistory = buildRiskSeed({ risks, dataDate, id });
 
   // --- milestone register ------------------------------------------------------------------------------
   const milestones: MilestoneRow[] = dataset.milestones.map((m, i) => {
@@ -886,6 +900,8 @@ export function buildProjectSeed(dataset: ProjectDataset, spec: SampleProjectSpe
     milestones,
     construction,
     site: siteSeed,
+    materials,
+    riskHistory,
   };
 }
 
@@ -920,6 +936,8 @@ const INSERT_ORDER_AFTER_LOCK = [
 
 const SITE_TABLES = ["equipment_daily", "daily_site_records"] as const;
 const CONSTRUCTION_TABLES = ["construction_quantities", "quantity_progress", "workfront_checks", "constraint_activities", "recovery_actions"] as const;
+const MATERIAL_TABLES = ["material_items", "material_transactions"] as const;
+const RISK_HISTORY_TABLES = ["risk_reviews", "risk_actions"] as const;
 
 /** Seed plan for all SAMPLE DATA projects. */
 export function buildSeedPlan(specs: readonly SampleProjectSpec[] = SAMPLE_PROJECT_SPECS): SeedPlan {
@@ -948,6 +966,12 @@ export function buildSeedPlan(specs: readonly SampleProjectSpec[] = SAMPLE_PROJE
   }
   for (const table of CONSTRUCTION_TABLES) {
     steps.push({ kind: "insert", table, rows: seeds.flatMap((s) => s.construction[table] as DatabaseTables[typeof table][]) } as SeedStep);
+  }
+  for (const table of MATERIAL_TABLES) {
+    steps.push({ kind: "insert", table, rows: seeds.flatMap((s) => s.materials[table] as DatabaseTables[typeof table][]) } as SeedStep);
+  }
+  for (const table of RISK_HISTORY_TABLES) {
+    steps.push({ kind: "insert", table, rows: seeds.flatMap((s) => s.riskHistory[table] as DatabaseTables[typeof table][]) } as SeedStep);
   }
   // Equipment before the daily site records: a CONFIRMED day locks its equipment.
   for (const table of SITE_TABLES) {
