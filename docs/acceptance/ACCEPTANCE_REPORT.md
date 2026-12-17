@@ -6,8 +6,8 @@ O&G EPC Integrated Project Controls Dashboard · phiên bản 0.1.0 · lập 13-
 > (Vercel, vùng Singapore + Supabase PostgreSQL / Auth, Singapore).
 > - Kiểm thử tự động đều đạt: 514 test, 57 file.
 > - Hiệu năng ở 10.000 activity / 50.000 relationship nằm trong ngưỡng dùng được.
-> - Kiểm tra online (mục 6.2): 7/9 mục đạt. **Chưa xác nhận:** báo cáo Weekly (mục 7) và quên mật
->   khẩu qua e-mail (mục 9).
+> - Kiểm tra online (mục 6.2): 9/9 mục đạt (mục 7 báo cáo Weekly và mục 9 quên mật khẩu qua e-mail
+>   do người dùng xác nhận ngày 17-Dec-26).
 > - Trong lúc deploy phát hiện 5 vấn đề (mục 6.3); tất cả đã sửa, có test và đã đưa lên online.
 > - Còn mở: chưa có SMTP công ty (xem Known Limitations 2).
 
@@ -99,7 +99,7 @@ Luồng nghiệm thu đầu-cuối trên một database: `supabase/tests/accepta
 | Manpower Histogram | dữ liệu ghi nhận hiện trên histogram, không vượt max ngày | — (chưa nhập manpower online) |
 | Critical Path | longest path đúng chuỗi; không tuyên bố tương đương P6 | ✅ PIP-002 → PIP-005 |
 | Constraint Register | đóng constraint bắt buộc Actual Clearance Date | — (chỉ test tự động) |
-| Report Generation | báo cáo tuần có progress + evidence; revision DRAFT; workbook Excel | ⬜ chưa xác nhận |
+| Report Generation | báo cáo tuần có progress + evidence; revision DRAFT; workbook Excel | ✅ người dùng xác nhận 17-Dec-26 |
 
 ### 3.3 Data Validation (yêu cầu mục 2)
 
@@ -212,9 +212,9 @@ Rủi ro còn lại: Known Limitations 1, 2, 13.
 | 4 | Weighting duyệt → Progress / SV / PPI / Delayed | ✅ 30,0 % / −70,0 / 0,30 / 4 (khớp tính tay và ngày BL trong file) |
 | 5 | Critical Path (website CPM, đối chiếu P6) | ✅ longest path PIP-002 → PIP-005; khác biệt P6 được liệt kê đúng |
 | 6 | Export Excel | ✅ |
-| 7 | Báo cáo Weekly (Excel / bản in) | ⬜ chưa xác nhận |
+| 7 | Báo cáo Weekly (Excel / bản in) | ✅ người dùng xác nhận 17-Dec-26 |
 | 8 | Tạo user mới + link đặt mật khẩu; phân quyền Client (chỉ xem + export) | ✅ |
-| 9 | Quên mật khẩu qua e-mail | ⬜ chưa xác nhận; giới hạn khi chưa có SMTP (Known Limitations 2) |
+| 9 | Quên mật khẩu qua e-mail | ✅ người dùng xác nhận 17-Dec-26; vẫn còn giới hạn khi chưa có SMTP công ty (Known Limitations 2) |
 
 ### 6.3 Vấn đề phát hiện khi deploy (đã sửa, có test, đã đưa online)
 
