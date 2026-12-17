@@ -4,8 +4,10 @@ import { ConstructionPageFrame } from "@/components/modules/construction/page-fr
 import { WorkfrontMatrix } from "@/components/modules/construction/workfront-matrix";
 import type { PageProps } from "@/components/modules/module-page";
 import { KpiCard } from "@/components/shared/kpi-card";
+import { NoData } from "@/components/shared/no-data";
 import { SectionCard } from "@/components/shared/section-card";
 import { WORKFRONT_CONDITIONS } from "@/lib/domain/construction/registers";
+import { CONSTRUCTION_DISCIPLINES } from "@/lib/services/construction/construction-service";
 
 export const dynamic = "force-dynamic";
 
@@ -27,13 +29,23 @@ export default async function WorkfrontPage({ searchParams }: PageProps) {
           }
           return r;
         });
+        const mostBlocking = [...rows].sort((a, b) => b.notReady + b.notAssessed - (a.notReady + a.notAssessed))[0];
+        if (data.workfront.length === 0) {
+          return (
+            <NoData
+              message={`No activity in the workfront scope: unfinished activities of the construction disciplines (${CONSTRUCTION_DISCIPLINES.map((d) => d.code).join(", ")}), or activities with workfront checks or MTO items, starting within 52 weeks of the data date.${
+                data.missingStandardDisciplines.length > 0 ? ` This project has no discipline with the standard code for: ${data.missingStandardDisciplines.join(", ")} (add them on the Construction page and assign them to activities).` : ""
+              }`}
+            />
+          );
+        }
         return (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <KpiCard label="Activities Ready" value={`${ready} / ${data.workfront.length}`} detail="Unfinished construction activities" health={ready < data.workfront.length ? "warning" : "good"} />
               <KpiCard label="Starting in 4 Weeks" value={String(next4.length)} detail={`${next4.filter((w) => w.readiness.status !== "READY").length} not ready`} health={next4.some((w) => w.readiness.status !== "READY") ? "critical" : "good"} />
               <KpiCard label="Blocking Conditions" value={String(data.workfront.reduce((s, w) => s + w.readiness.blocking.length, 0))} detail="Not ready or not assessed" />
-              <KpiCard label="Most Blocking" value={[...rows].sort((a, b) => b.notReady + b.notAssessed - (a.notReady + a.notAssessed))[0]?.label ?? "—"} detail="Condition with most open items" />
+              <KpiCard label="Most Blocking" value={mostBlocking && mostBlocking.notReady + mostBlocking.notAssessed > 0 ? mostBlocking.label : "—"} detail="Condition with most open items" />
             </div>
             <SectionCard title="Readiness by Condition">
               <ReadinessByConditionChart rows={rows} fileName={`${data.project.code}_workfront`} />
