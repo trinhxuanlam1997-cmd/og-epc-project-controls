@@ -298,7 +298,7 @@ Quy ước Progress Calculation Engine (Phase 4):
 | 9 ✅ | User Management & System Security: Supabase Auth (login / logout / password reset / sessions) + stand-in cục bộ, 8 vai trò + Super Admin, 8 permission cấu hình được, RLS theo project, kiểm tra quyền ở server cho mọi thao tác ghi / export, audit log + security events (người dùng đổi thứ tự) |
 | 10 ✅ | System Testing, Performance & Deployment: test nghiệm thu chức năng / data validation / bảo mật, benchmark 1k–10k activity, adapter PostgreSQL (pg) cho Supabase, security headers, hướng dẫn GitHub + Supabase + Vercel, phương án backup, báo cáo nghiệm thu (người dùng đổi thứ tự) |
 | 11 ✅ | Tích hợp Primavera P6: import XER / XML qua cùng luồng validate → preview → commit, lưu raw các bảng dùng tới + hash file, calendar P6 (kể cả working exception) cho CPM website, file mẫu XER/XML, nén gzip khi upload |
-| 12 | Material Readiness, Risk Register; import Excel cho quantities / manpower / site records |
+| 12 ✅ | Material Readiness theo MTO item (nhận / xuất append-only, need date, look-ahead shortage, gợi ý workfront), Risk Register (ma trận 5×5, lịch sử review, trend, mitigation actions, liên kết CPM), import Excel site & register data (7 sheet), báo cáo Weekly / Monthly thêm material shortage / top risks / overdue actions |
 
 ## 10. Quy ước chung
 
