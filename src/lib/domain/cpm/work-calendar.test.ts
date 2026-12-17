@@ -34,6 +34,16 @@ describe("work calendar", () => {
     expect(workBetween(FIVE_HOL, "2026-01-05", "2026-01-12")).toBe(4);
   });
 
+  it("working exceptions (P6): a worked Saturday or holiday counts as a working day", () => {
+    const cal: WorkCalendar = { code: "5DX", workWeek: [1, 2, 3, 4, 5], holidays: new Set(["2026-01-07"]), workingDays: new Set(["2026-01-10", "2026-01-07"]) };
+    expect(isWorkingDay(cal, "2026-01-10")).toBe(true);
+    expect(isWorkingDay(cal, "2026-01-07")).toBe(true);
+    expect(isWorkingDay(cal, "2026-01-11")).toBe(false);
+    expect(addWork(cal, "2026-01-05", 6)).toBe("2026-01-11"); // Mon–Sat
+    expect(workBetween(cal, "2026-01-05", "2026-01-12")).toBe(6);
+    expect(snapStart(cal, "2026-01-10")).toBe("2026-01-10");
+  });
+
   it("rejects a calendar without working days", () => {
     expect(() => snapStart({ code: "X", workWeek: [], holidays: new Set() }, "2026-01-05")).toThrow();
   });
@@ -50,7 +60,9 @@ describe("indexed calendar = day-by-day reference (randomised)", () => {
       const week = [0, 1, 2, 3, 4, 5, 6].filter(() => rnd.next() < 0.75);
       if (week.length === 0) week.push(3);
       const holidays = new Set(Array.from({ length: rnd.int(0, 40) }, () => day(rnd.int(0, 1500))));
-      const cal = { code: `R${c}`, workWeek: week, holidays };
+      // Some calendars also have working exceptions (P6), some of them on holidays.
+      const workingDays = new Set(c % 2 === 0 ? Array.from({ length: rnd.int(0, 30) }, () => day(rnd.int(0, 1500))) : [...holidays].slice(0, 3));
+      const cal = { code: `R${c}`, workWeek: week, holidays, workingDays };
       for (let k = 0; k < 300; k++) {
         const p = day(rnd.int(0, 1500));
         const q = day(rnd.int(0, 1500));

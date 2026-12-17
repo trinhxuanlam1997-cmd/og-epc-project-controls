@@ -77,9 +77,9 @@ export async function loadSchedule(tx: Queryable, projectId: string): Promise<Sc
 
   const [cals, hols, acts, rels, exceptions] = await Promise.all([
     tx.query<{ id: string; code: string; work_week: number[] }>("select id, code, work_week from public.project_calendars where project_id = $1", [projectId]),
-    tx.query<{ calendar_id: string; d: string }>(
-      `select e.calendar_id, e.exception_date::text as d from public.calendar_exceptions e join public.project_calendars c on c.id = e.calendar_id
-       where c.project_id = $1 and not e.is_working`,
+    tx.query<{ calendar_id: string; d: string; is_working: boolean }>(
+      `select e.calendar_id, e.exception_date::text as d, e.is_working from public.calendar_exceptions e join public.project_calendars c on c.id = e.calendar_id
+       where c.project_id = $1`,
       [projectId],
     ),
     tx.query<Record<string, unknown>>(
@@ -111,8 +111,17 @@ export async function loadSchedule(tx: Queryable, projectId: string): Promise<Sc
 
   const codeById = new Map(acts.rows.map((a) => [String(a.id), String(a.activity_id)]));
   const holidays = new Map<string, Set<string>>();
-  for (const h of hols.rows) holidays.set(h.calendar_id, (holidays.get(h.calendar_id) ?? new Set()).add(h.d));
-  const calendars = new Map(cals.rows.map((c) => [c.code, { code: c.code, workWeek: (c.work_week ?? []).map(Number), holidays: holidays.get(c.id) ?? new Set<string>() }]));
+  const workingDays = new Map<string, Set<string>>();
+  for (const h of hols.rows) {
+    const target = h.is_working ? workingDays : holidays;
+    target.set(h.calendar_id, (target.get(h.calendar_id) ?? new Set()).add(h.d));
+  }
+  const calendars = new Map(
+    cals.rows.map((c) => [
+      c.code,
+      { code: c.code, workWeek: (c.work_week ?? []).map(Number), holidays: holidays.get(c.id) ?? new Set<string>(), workingDays: workingDays.get(c.id) ?? new Set<string>() },
+    ]),
+  );
   const s = (v: unknown) => (v === null || v === undefined ? null : String(v));
   const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 

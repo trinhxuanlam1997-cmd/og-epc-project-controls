@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Import Data wizard: Project → Data Date → Upload → Import Type → Sheets → Column Mapping →
- * Validate → Preview Changes → Confirm Import. Any change to an earlier step discards the preview,
+ * Import Data wizard: Project → Data Date → Upload (Excel or Primavera P6 XER / XML) → Import Type →
+ * Sheets → Column Mapping → Validate → Preview Changes → Confirm Import. Any change to an earlier step discards the preview,
  * so what is confirmed is always exactly what was validated. The server validates again on commit.
  */
 import { CheckCircle2, FileSpreadsheet, Loader2, ShieldCheck, Upload } from "lucide-react";
@@ -10,9 +10,10 @@ import { useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SHEET_DEFS, MODE_SHEETS } from "@/lib/importers/field-definitions";
 import { IMPORT_MODES } from "@/lib/importers/import-types";
-import { commitUpload, downloadPostedReport, inspectUpload, previewUpload, type ImportRequestBody } from "./api";
+import { commitUpload, downloadPostedReport, inspectUpload, isP6File, previewUpload, type ImportRequestBody } from "./api";
 import { Field, Notice, Step, TextInput } from "./controls";
 import { ExportPanel, ImportHistory } from "./history-and-export";
+import { P6Panel } from "./p6-panel";
 import { IssuesTable, PreviewPanel } from "./preview-panel";
 import { DataDatePicker, ModePicker, ProjectPicker } from "./setup-steps";
 import { ColumnMapper, mappingProblems, SheetSelector } from "./sheet-steps";
@@ -29,6 +30,7 @@ export function ImportWizard({ initialProjects, initialProjectId }: { initialPro
   const [choices, setChoices] = useState<SheetChoice[]>([]);
   const [baselineSource, setBaselineSource] = useState("");
   const [notes, setNotes] = useState("");
+  const [p6Project, setP6Project] = useState("");
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
   const [deletions, setDeletions] = useState({ activities: new Set<string>(), relationships: new Set<string>() });
   const [validatedDeletions, setValidatedDeletions] = useState("");
@@ -72,7 +74,8 @@ export function ImportWizard({ initialProjects, initialProjectId }: { initialPro
     try {
       const info = await inspectUpload(f);
       setInspect(info);
-      if (!dataDate && info.suggestedDataDate) setDataDate(info.suggestedDataDate);
+      setP6Project(info.p6?.project.code ?? "");
+      if ((!dataDate || info.p6) && info.suggestedDataDate) setDataDate(info.suggestedDataDate);
       if (mode) setChoices(defaultChoices(info, mode));
     } catch (e) {
       setError((e as Error).message);
@@ -83,6 +86,26 @@ export function ImportWizard({ initialProjects, initialProjectId }: { initialPro
     }
   }
 
+  /** P6 file with several projects: read the chosen one. */
+  async function selectP6Project(code: string) {
+    if (!file) return;
+    setError(null);
+    invalidate();
+    setBusy("inspect");
+    try {
+      const info = await inspectUpload(file, code);
+      setInspect(info);
+      setP6Project(info.p6?.project.code ?? code);
+      if (info.suggestedDataDate) setDataDate(info.suggestedDataDate);
+      if (mode) setChoices(defaultChoices(info, mode));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const isP6 = Boolean(inspect?.p6);
   const deletionKey = `${[...deletions.activities].sort().join(",")}|${[...deletions.relationships].sort().join(",")}`;
   const request = (): ImportRequestBody => ({
     projectId,
@@ -92,6 +115,7 @@ export function ImportWizard({ initialProjects, initialProjectId }: { initialPro
     selections: choices,
     selectedDeletions: { activities: [...deletions.activities], relationships: [...deletions.relationships] },
     baselineSource: baselineSource || null,
+    p6Project: isP6 ? p6Project || null : null,
     notes: notes || null,
   });
 
@@ -200,8 +224,8 @@ export function ImportWizard({ initialProjects, initialProjectId }: { initialPro
 
       <Step
         number={3}
-        title="Upload Excel"
-        description="P6-aligned workbook (.xlsx, max 20 MB) with the sheets 01_Activities … 05_Milestones."
+        title="Upload Schedule File"
+        description="Excel workbook in the P6-aligned template (.xlsx, max 20 MB), or a Primavera P6 export: XER (.xer) or XML (.xml)."
         state={state(ready.file, ready.project)}
         actions={
           <div className="flex gap-3">
@@ -211,6 +235,12 @@ export function ImportWizard({ initialProjects, initialProjectId }: { initialPro
             <a href="/templates/OG_EPC_P6_Import_Sample_Data.xlsx" className="inline-flex items-center gap-1 text-xs font-medium text-primary underline" download>
               <FileSpreadsheet className="size-3.5" /> Sample data file
             </a>
+            <a href="/templates/OG_EPC_P6_Sample.xer" className="inline-flex items-center gap-1 text-xs font-medium text-primary underline" download>
+              <FileSpreadsheet className="size-3.5" /> P6 sample (.xer)
+            </a>
+            <a href="/templates/OG_EPC_P6_Sample.xml" className="inline-flex items-center gap-1 text-xs font-medium text-primary underline" download>
+              <FileSpreadsheet className="size-3.5" /> P6 sample (.xml)
+            </a>
           </div>
         }
       >
@@ -218,23 +248,28 @@ export function ImportWizard({ initialProjects, initialProjectId }: { initialPro
           <input
             ref={fileInput}
             type="file"
-            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            accept=".xlsx,.xer,.xml,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             className="sr-only"
             id="import-file"
             onChange={(e) => onFile(e.target.files?.[0] ?? null)}
           />
           <Button type="button" variant="outline" onClick={() => fileInput.current?.click()} disabled={busy === "inspect"}>
-            {busy === "inspect" ? <Loader2 className="animate-spin" /> : <Upload />} {file ? "Choose another file" : "Choose Excel file"}
+            {busy === "inspect" ? <Loader2 className="animate-spin" /> : <Upload />} {file ? "Choose another file" : "Choose Excel or P6 file"}
           </Button>
           {file && inspect && (
             <span className="text-sm">
-              <span className="font-medium">{file.name}</span> · {(file.size / 1024).toFixed(0)} KB · {inspect.sheets.length} sheets ·{" "}
+              <span className="font-medium">{file.name}</span> · {(file.size / 1024).toFixed(0)} KB · {isP6File(file.name) ? `P6 ${inspect.p6?.format ?? ""}` : `${inspect.sheets.length} sheets`} ·{" "}
               <span className="font-mono text-xs text-muted-foreground" title="SHA-256">
                 {inspect.fileHash.slice(0, 12)}…
               </span>
             </span>
           )}
         </div>
+        {inspect?.p6 && (
+          <div className="mt-3">
+            <P6Panel p6={inspect.p6} selectedProject={p6Project} appProjectCode={project?.code ?? null} busy={busy !== null} onSelectProject={selectP6Project} />
+          </div>
+        )}
       </Step>
 
       <Step number={4} title="Select Import Type" state={state(ready.mode, ready.file)}>
@@ -268,15 +303,22 @@ export function ImportWizard({ initialProjects, initialProjectId }: { initialPro
       >
         {inspect && mode && choices.length > 0 && (
           <div className="space-y-4">
-            <ColumnMapper
-              inspect={inspect}
-              mode={mode}
-              choices={choices}
-              onChange={(c) => {
-                setChoices(c);
-                invalidate();
-              }}
-            />
+            {isP6 ? (
+              <Notice tone="info">
+                Primavera P6 file: the P6 fields are mapped automatically (TASK → Activities, TASKPRED → Relationships, PROJWBS → WBS, milestones from milestone
+                activities). Durations, lags and float are converted from hours to days; every conversion is listed as a warning in the validation.
+              </Notice>
+            ) : (
+              <ColumnMapper
+                inspect={inspect}
+                mode={mode}
+                choices={choices}
+                onChange={(c) => {
+                  setChoices(c);
+                  invalidate();
+                }}
+              />
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="P6 baseline used for BL Start / BL Finish (optional)" hint="Recorded on the import batch, e.g. BL1 – Approved Rev.0." htmlFor="bl-source">
                 <TextInput id="bl-source" value={baselineSource} onChange={(e) => setBaselineSource(e.target.value)} maxLength={100} />
@@ -346,7 +388,11 @@ export function ImportWizard({ initialProjects, initialProjectId }: { initialPro
           <Notice tone="success">
             Imported successfully — batch <span className="font-mono">{result.batchId.slice(0, 8)}</span>: {result.counts.activitiesInserted} activities added, {result.counts.activitiesUpdated} updated
             {result.counts.activitiesDeleted ? `, ${result.counts.activitiesDeleted} deleted` : ""}; {result.counts.relationshipsInserted} relationships added, {result.counts.relationshipsUpdated} updated; {result.counts.progressInserted} progress records;{" "}
-            {result.counts.rawRows} source rows stored.
+            {result.counts.rawRows} source rows stored
+            {result.counts.p6RawRecords !== undefined
+              ? `; P6: ${result.counts.p6RawRecords} raw records kept, ${(result.counts.p6CalendarsCreated ?? 0) + result.counts.calendarsCreated} calendar(s) created, ${result.counts.p6CalendarsUpdated ?? 0} updated, ${result.counts.calendarExceptionsInserted ?? 0} calendar exception(s) added`
+              : ""}
+            .
           </Notice>
         )}
         {result && !result.ok && (

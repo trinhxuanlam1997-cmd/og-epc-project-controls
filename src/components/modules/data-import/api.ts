@@ -9,6 +9,7 @@ export interface ImportRequestBody {
   selections: Array<{ sheetName: string; type: string; mapping: Record<string, number | null> }>;
   selectedDeletions?: { activities: string[]; relationships: string[] };
   baselineSource?: string | null;
+  p6Project?: string | null;
   notes?: string | null;
 }
 
@@ -18,23 +19,43 @@ async function asJson<T>(res: Response): Promise<T> {
   return body;
 }
 
-function form(file: File, extra: Record<string, string> = {}): FormData {
+export const isP6File = (name: string) => /\.(xer|xml)$/i.test(name);
+
+/**
+ * P6 exports are text and compress ~10×: they are gzip-compressed in the browser before upload
+ * (the server decompresses with a size limit), which keeps large schedules under the hosting
+ * request-size limit. Excel workbooks are already compressed and are sent as they are.
+ */
+const compressed = new WeakMap<File, Promise<File>>();
+function uploadFile(file: File): Promise<File> {
+  if (!isP6File(file.name) || typeof CompressionStream === "undefined") return Promise.resolve(file);
+  let p = compressed.get(file);
+  if (!p) {
+    p = new Response(file.stream().pipeThrough(new CompressionStream("gzip")))
+      .blob()
+      .then((blob) => new File([blob], file.name, { type: "application/gzip" }));
+    compressed.set(file, p);
+  }
+  return p;
+}
+
+async function form(file: File, extra: Record<string, string> = {}): Promise<FormData> {
   const f = new FormData();
-  f.set("file", file);
+  f.set("file", await uploadFile(file));
   for (const [k, v] of Object.entries(extra)) f.set(k, v);
   return f;
 }
 
-export async function inspectUpload(file: File): Promise<InspectResponse> {
-  return asJson(await fetch("/api/import/inspect", { method: "POST", body: form(file) }));
+export async function inspectUpload(file: File, p6Project: string | null = null): Promise<InspectResponse> {
+  return asJson(await fetch("/api/import/inspect", { method: "POST", body: await form(file, p6Project ? { p6Project } : {}) }));
 }
 
 export async function previewUpload(file: File, request: ImportRequestBody): Promise<PreviewResponse> {
-  return asJson(await fetch("/api/import/preview", { method: "POST", body: form(file, { request: JSON.stringify(request) }) }));
+  return asJson(await fetch("/api/import/preview", { method: "POST", body: await form(file, { request: JSON.stringify(request) }) }));
 }
 
 export async function commitUpload(file: File, request: ImportRequestBody, stateToken: string): Promise<CommitResponse> {
-  const res = await fetch("/api/import/commit", { method: "POST", body: form(file, { request: JSON.stringify(request), stateToken }) });
+  const res = await fetch("/api/import/commit", { method: "POST", body: await form(file, { request: JSON.stringify(request), stateToken }) });
   const body = (await res.json()) as CommitResponse & { error?: string };
   if (body.error) throw new Error(body.error);
   return body;

@@ -102,9 +102,11 @@ export function validateLogic(
     if (Math.abs(r.lag) > options.excessiveLagDays) {
       raw.push({ rule: "EXCESSIVE_LAG", activityId: r.successor, relatedId: r.predecessor, message: `Lag ${r.lag} d on ${r.predecessor} → ${r.successor} exceeds ${options.excessiveLagDays} d.` });
     }
-    // Out-of-sequence progress
+    // Out-of-sequence progress. A start milestone happens at the start of its day: an FS successor may
+    // start on that same day (other predecessors finish at the end of their finish day).
+    const fsOutOfSequence = (start: IsoDate, finish: IsoDate) => (p.type === "START_MILESTONE" ? compareDates(start, finish) < 0 : compareDates(start, finish) <= 0);
     const oos =
-      (r.type === "FS" && s.actualStart && (!p.actualFinish || compareDates(s.actualStart, p.actualFinish) <= 0)) ||
+      (r.type === "FS" && s.actualStart && (!p.actualFinish || fsOutOfSequence(s.actualStart, p.actualFinish))) ||
       (r.type === "SS" && s.actualStart && (!p.actualStart || compareDates(s.actualStart, p.actualStart) < 0)) ||
       (r.type === "FF" && s.actualFinish && (!p.actualFinish || compareDates(s.actualFinish, p.actualFinish) < 0)) ||
       (r.type === "SF" && s.actualFinish && (!p.actualStart || compareDates(s.actualFinish, p.actualStart) < 0));

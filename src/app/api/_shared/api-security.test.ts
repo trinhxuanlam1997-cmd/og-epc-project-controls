@@ -75,18 +75,45 @@ describe("acceptance: API security", () => {
     }
   });
 
-  it("upload: only .xlsx, bounded name, client path stripped; malformed JSON fields refused", async () => {
+  it("upload: only .xlsx / .xer / .xml, bounded name, client path stripped; malformed JSON fields refused", async () => {
     const form = (name: string, size = 10) => {
       const f = new FormData();
       f.set("file", new File([new Uint8Array(size)], name));
       return f;
     };
-    await expect(readUpload(new FormData())).rejects.toThrow(/Upload an Excel file/);
-    await expect(readUpload(form("schedule.xls"))).rejects.toThrow(/Only .xlsx/);
-    await expect(readUpload(form("schedule.xlsx.exe"))).rejects.toThrow(/Only .xlsx/);
+    await expect(readUpload(new FormData())).rejects.toThrow(/Upload an Excel workbook/);
+    await expect(readUpload(form("schedule.xls"))).rejects.toThrow(/Only Excel \(.xlsx\) and Primavera P6/);
+    await expect(readUpload(form("schedule.xlsx.exe"))).rejects.toThrow(/Only Excel/);
+    expect((await readUpload(form("schedule.XER"))).fileName).toBe("schedule.XER");
     await expect(readUpload(form(`${"a".repeat(300)}.xlsx`))).rejects.toThrow(/longer than 255/);
     await expect(readUpload(form("schedule.xlsx", 20 * 1024 * 1024 + 1))).rejects.toThrow(/larger than 20 MB/);
     expect((await readUpload(form("C:\\Users\\me\\..\\evil\u0000 plan.xlsx"))).fileName).toBe("evil plan.xlsx");
+    const f = new FormData();
+    f.set("request", "{not json");
+    expect(() => readJsonField(f, "request")).toThrow(/not valid JSON/);
+  });
+
+  it("upload: gzip-compressed P6 files are decompressed with a hard size limit (no gzip bomb)", async () => {
+    const { gzipSync } = await import("node:zlib");
+    const { MAX_P6_BYTES } = await import("./http");
+    const gz = (name: string, bytes: Uint8Array) => {
+      const f = new FormData();
+      f.set("file", new File([new Uint8Array(gzipSync(bytes))], name));
+      return f;
+    };
+    const text = new TextEncoder().encode("ERMHDR\t19.12\r\n%E");
+    const read = await readUpload(gz("plan.xer", text));
+    expect(new TextDecoder().decode(read.bytes)).toBe("ERMHDR\t19.12\r\n%E");
+    // 160 MB of zeros compress to ~160 KB: refused once the output passes the limit.
+    const bomb = new Uint8Array(MAX_P6_BYTES + 10 * 1024 * 1024);
+    await expect(readUpload(gz("bomb.xml", bomb))).rejects.toThrow(/larger than 150 MB/);
+    await expect(readUpload(gz("book.xlsx", text))).rejects.toThrow(/not an Excel .xlsx/);
+    const broken = new FormData();
+    broken.set("file", new File([new Uint8Array([0x1f, 0x8b, 1, 2, 3])], "plan.xer"));
+    await expect(readUpload(broken)).rejects.toThrow(/could not be read/);
+  });
+
+  it("malformed JSON fields refused", () => {
     const f = new FormData();
     f.set("request", "{not json");
     expect(() => readJsonField(f, "request")).toThrow(/not valid JSON/);

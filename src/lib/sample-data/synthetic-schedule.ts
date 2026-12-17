@@ -175,3 +175,53 @@ export async function syntheticWorkbook(s: SyntheticSchedule, projectCode: strin
   );
   return new Uint8Array(await wb.xlsx.writeBuffer());
 }
+
+/**
+ * The same SYNTHETIC schedule as a Primavera P6 XER export (one 7-day, 8 h/day calendar; durations
+ * and lags in hours), for the P6 import benchmark. WBS codes are P6 segments below the project node.
+ */
+export function syntheticXer(s: SyntheticSchedule, projectCode: string, dataDate: string): string {
+  const H = 8;
+  const lines: string[] = [`ERMHDR\t19.12\t${dataDate}\tProject\tSYNTHETIC\tSYNTHETIC SAMPLE DATA`];
+  const table = (name: string, fields: string[], rows: Array<Array<string | number>>) => {
+    lines.push(`%T\t${name}`, `%F\t${fields.join("\t")}`);
+    for (const r of rows) lines.push(`%R\t${r.join("\t")}`);
+  };
+  const days = [1, 2, 3, 4, 5, 6, 7].map((d) => `(0||${d}()((0||0(s|08:00|f|16:00)())))`).join("");
+  table("PROJECT", ["proj_id", "proj_short_name", "last_recalc_date", "clndr_id", "critical_drtn_hr_cnt", "critical_path_type"], [[1, projectCode, `${dataDate} 08:00`, 1, 0, "CT_TotFloat"]]);
+  table("CALENDAR", ["clndr_id", "clndr_name", "day_hr_cnt", "clndr_data"], [[1, "7D", H, `(0||CalendarData()((0||DaysOfWeek()(${days}))(0||Exceptions()())))`]]);
+  const wbsId = new Map<string, number>();
+  const segment = (code: string) => code.slice(code.lastIndexOf(".") + 1);
+  table(
+    "PROJWBS",
+    ["wbs_id", "proj_id", "parent_wbs_id", "wbs_short_name", "wbs_name", "proj_node_flag", "seq_num"],
+    s.wbs.map((w, i) => {
+      wbsId.set(w.code, i + 1);
+      return [i + 1, 1, w.parent ? wbsId.get(w.parent)! : "", w.parent ? segment(w.code) : projectCode, w.name, w.parent ? "N" : "Y", i];
+    }),
+  );
+  const taskId = new Map<string, number>();
+  const STATUS: Record<string, string> = { "Not Started": "TK_NotStart", "In Progress": "TK_Active", Completed: "TK_Complete" };
+  const at = (d: unknown, t: string) => (d ? `${String(d)} ${t}` : "");
+  table(
+    "TASK",
+    ["task_id", "proj_id", "wbs_id", "clndr_id", "task_code", "task_name", "task_type", "status_code", "target_drtn_hr_cnt", "remain_drtn_hr_cnt", "target_start_date", "target_end_date", "act_start_date", "act_end_date", "early_start_date", "early_end_date", "phys_complete_pct"],
+    s.activities.map((a, i) => {
+      const id = String(a["Activity ID"]);
+      taskId.set(id, i + 1);
+      return [
+        i + 1, 1, wbsId.get(String(a["WBS Code"]))!, 1, id, String(a["Activity Name"]), "TT_Task", STATUS[String(a["Activity Status"])]!,
+        Number(a["Original Duration (d)"]) * H, Number(a["Remaining Duration (d)"]) * H,
+        at(a["BL Start"], "08:00"), at(a["BL Finish"], "16:00"), at(a["Actual Start"], "08:00"), at(a["Actual Finish"], "16:00"),
+        at(a["Current Start"], "08:00"), at(a["Current Finish"], "16:00"), Number(a["Physical % Complete"]),
+      ];
+    }),
+  );
+  table(
+    "TASKPRED",
+    ["task_pred_id", "task_id", "pred_task_id", "proj_id", "pred_type", "lag_hr_cnt"],
+    s.relationships.map((r, i) => [i + 1, taskId.get(r.succ)!, taskId.get(r.pred)!, 1, `PR_${r.type}`, r.lag * H]),
+  );
+  lines.push("%E");
+  return lines.join("\r\n") + "\r\n";
+}

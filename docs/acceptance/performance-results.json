@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T17:33:40.532Z",
+  "generatedAt": "2026-12-15T14:04:28.989Z",
   "app": "0.1.0",
   "node": "v26.15.0",
   "cpu": "Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz",
@@ -12,16 +12,20 @@
       "relationships": 2500,
       "fileKB": 177,
       "ms": {
-        "excelRead": 280,
-        "validateAndDiff": 297,
-        "importCommit": 1510,
-        "importTotal": 2087,
-        "weightingSetup": 162,
-        "progressEngine": 67,
-        "dashboard": 192,
-        "cpmAnalysis": 115,
-        "weeklyReport": 308,
-        "excelExport": 234
+        "excelRead": 330,
+        "validateAndDiff": 499,
+        "importCommit": 1848,
+        "importTotal": 2677,
+        "weightingSetup": 165,
+        "progressEngine": 79,
+        "dashboard": 183,
+        "cpmAnalysis": 104,
+        "weeklyReport": 328,
+        "excelExport": 259,
+        "p6XerRead": 29,
+        "p6ValidateAndDiff": 90,
+        "p6ImportCommit": 1354,
+        "p6ImportTotal": 1473
       },
       "checks": {
         "importedActivities": 1000,
@@ -32,7 +36,11 @@
         "cpmMessage": null,
         "longestPathLength": 6,
         "dataDate": "2026-05-27",
-        "exportKB": 108
+        "exportKB": 108,
+        "xerKB": 234,
+        "xerGzipKB": 38,
+        "p6ImportedActivities": 1000,
+        "p6RawRecords": 3593
       }
     },
     {
@@ -40,16 +48,20 @@
       "relationships": 12500,
       "fileKB": 838,
       "ms": {
-        "excelRead": 1093,
-        "validateAndDiff": 1232,
-        "importCommit": 6597,
-        "importTotal": 8922,
-        "weightingSetup": 658,
-        "progressEngine": 315,
-        "dashboard": 1071,
-        "cpmAnalysis": 482,
-        "weeklyReport": 1629,
-        "excelExport": 1244
+        "excelRead": 1148,
+        "validateAndDiff": 1287,
+        "importCommit": 6776,
+        "importTotal": 9211,
+        "weightingSetup": 675,
+        "progressEngine": 297,
+        "dashboard": 1012,
+        "cpmAnalysis": 540,
+        "weeklyReport": 1548,
+        "excelExport": 1168,
+        "p6XerRead": 98,
+        "p6ValidateAndDiff": 352,
+        "p6ImportCommit": 6167,
+        "p6ImportTotal": 6617
       },
       "checks": {
         "importedActivities": 5000,
@@ -60,7 +72,11 @@
         "cpmMessage": null,
         "longestPathLength": 10,
         "dataDate": "2026-09-08",
-        "exportKB": 501
+        "exportKB": 501,
+        "xerKB": 1194,
+        "xerGzipKB": 183,
+        "p6ImportedActivities": 5000,
+        "p6RawRecords": 17593
       }
     },
     {
@@ -68,16 +84,20 @@
       "relationships": 50000,
       "fileKB": 2409,
       "ms": {
-        "excelRead": 2821,
-        "validateAndDiff": 3520,
-        "importCommit": 18596,
-        "importTotal": 24937,
-        "weightingSetup": 1241,
-        "progressEngine": 623,
-        "dashboard": 3409,
-        "cpmAnalysis": 1191,
-        "weeklyReport": 4548,
-        "excelExport": 2719
+        "excelRead": 2955,
+        "validateAndDiff": 3398,
+        "importCommit": 20036,
+        "importTotal": 26389,
+        "weightingSetup": 1357,
+        "progressEngine": 591,
+        "dashboard": 3913,
+        "cpmAnalysis": 1196,
+        "weeklyReport": 5031,
+        "excelExport": 2941,
+        "p6XerRead": 289,
+        "p6ValidateAndDiff": 979,
+        "p6ImportCommit": 20725,
+        "p6ImportTotal": 21993
       },
       "checks": {
         "importedActivities": 10000,
@@ -88,7 +108,11 @@
         "cpmMessage": null,
         "longestPathLength": 21,
         "dataDate": "2027-05-16",
-        "exportKB": 990
+        "exportKB": 990,
+        "xerKB": 3135,
+        "xerGzipKB": 561,
+        "p6ImportedActivities": 10000,
+        "p6RawRecords": 60093
       }
     }
   ]

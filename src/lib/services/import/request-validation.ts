@@ -65,6 +65,7 @@ export function parseImportRequest(json: unknown): ImportRequest {
     selections,
     selectedDeletions: { activities: stringList(del.activities, "Activities to delete"), relationships: stringList(del.relationships, "Relationships to delete") },
     baselineSource: optionalText(o.baselineSource, "Baseline source", 100),
+    p6Project: optionalText(o.p6Project, "P6 project", 100),
     notes: optionalText(o.notes, "Notes"),
   };
 }

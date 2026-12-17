@@ -1,0 +1,55 @@
+ERMHDR	19.12	2026-12-10	Project	SAMPLE	SAMPLE DATA	dbxDatabaseNoName	Project Management	USD
+%T	CURRTYPE
+%F	curr_id	curr_type	curr_short_name
+%R	1	US Dollar	USD
+%T	PROJECT
+%F	proj_id	proj_short_name	plan_start_date	last_recalc_date	clndr_id	critical_drtn_hr_cnt	critical_path_type	def_complete_pct_type
+%R	500	SMP-P6	2026-09-07 08:00	2026-12-10 08:00	101	0	CT_TotFloat	CP_Phys
+%T	CALENDAR
+%F	clndr_id	default_flag	clndr_name	proj_id	base_clndr_id	clndr_type	day_hr_cnt	week_hr_cnt	clndr_data
+%R	101	Y	5D-8H Office			CA_Base	8	40	(0||CalendarData()( (0||DaysOfWeek()((0||1()())(0||2()((0||0(s|08:00|f|12:00)())(0||1(s|13:00|f|17:00)())))(0||3()((0||0(s|08:00|f|12:00)())(0||1(s|13:00|f|17:00)())))(0||4()((0||0(s|08:00|f|12:00)())(0||1(s|13:00|f|17:00)())))(0||5()((0||0(s|08:00|f|12:00)())(0||1(s|13:00|f|17:00)())))(0||6()((0||0(s|08:00|f|12:00)())(0||1(s|13:00|f|17:00)())))(0||7()()))) (0||VIEW(ShowTotal|Y)()) (0||Exceptions()((0||0(d|46267)())(0||1(d|46388)())(0||2(d|46433)())(0||3(d|46434)())(0||4(d|46435)())(0||5(d|46436)())(0||6(d|46437)())))))
+%R	102	N	6D-10H Site			CA_Base	10	60	(0||CalendarData()( (0||DaysOfWeek()((0||1()())(0||2()((0||0(s|07:00|f|12:00)())(0||1(s|13:00|f|18:00)())))(0||3()((0||0(s|07:00|f|12:00)())(0||1(s|13:00|f|18:00)())))(0||4()((0||0(s|07:00|f|12:00)())(0||1(s|13:00|f|18:00)())))(0||5()((0||0(s|07:00|f|12:00)())(0||1(s|13:00|f|18:00)())))(0||6()((0||0(s|07:00|f|12:00)())(0||1(s|13:00|f|18:00)())))(0||7()((0||0(s|07:00|f|12:00)())(0||1(s|13:00|f|18:00)()))))) (0||VIEW(ShowTotal|Y)()) (0||Exceptions()((0||0(d|46376)((0||0(s|07:00|f|12:00)())(0||1(s|13:00|f|18:00)())))(0||1(d|46388)())(0||2(d|46434)())(0||3(d|46435)())(0||4(d|46436)())))))
+%T	PROJWBS
+%F	wbs_id	proj_id	seq_num	proj_node_flag	status_code	wbs_short_name	wbs_name	parent_wbs_id
+%R	1000	500	0	Y	WS_Open	SMP-P6	SAMPLE DATA – P6 Import Demo (Gas Processing Unit)	
+%R	1100	500	10	N	WS_Open	E	Engineering	1000
+%R	1110	500	20	N	WS_Open	PRO	Process	1100
+%R	1120	500	30	N	WS_Open	PIP	Piping	1100
+%R	1200	500	40	N	WS_Open	P	Procurement	1000
+%R	1300	500	50	N	WS_Open	C	Construction	1000
+%R	1310	500	60	N	WS_Open	CIV	Civil	1300
+%R	1320	500	70	N	WS_Open	MEC	Mechanical	1300
+%T	TASK
+%F	task_id	proj_id	wbs_id	clndr_id	phys_complete_pct	complete_pct_type	task_type	duration_type	status_code	task_code	task_name	total_float_hr_cnt	free_float_hr_cnt	remain_drtn_hr_cnt	target_drtn_hr_cnt	cstr_date	act_start_date	act_end_date	late_start_date	late_end_date	early_start_date	early_end_date	restart_date	reend_date	target_start_date	target_end_date	cstr_type	driving_path_flag
+%R	1	500	1000	101	100	CP_Phys	TT_Mile	DT_FixedDrtn	TK_Complete	MS-000	Project Start (NTP)			0	0		2026-09-07 08:00								2026-09-07 08:00	2026-09-07 08:00		N
+%R	2	500	1110	101	100	CP_Phys	TT_Task	DT_FixedDrtn	TK_Complete	ENG-100	Process Design Basis			0	120		2026-09-07 08:00	2026-09-25 17:00							2026-09-07 08:00	2026-09-25 17:00		N
+%R	3	500	1110	101	100	CP_Phys	TT_Task	DT_FixedDrtn	TK_Complete	ENG-110	P&ID – Issued for Construction			0	160		2026-09-30 08:00	2026-10-27 17:00							2026-09-28 08:00	2026-10-23 17:00		N
+%R	4	500	1120	101	100	CP_Phys	TT_Task	DT_FixedDrtn	TK_Complete	ENG-200	Piping GA – Issued for Construction			0	200		2026-10-14 08:00	2026-11-23 17:00							2026-10-12 08:00	2026-11-13 17:00		N
+%R	5	500	1120	101	100	CP_Phys	TT_Task	DT_FixedDrtn	TK_Complete	ENG-210	Piping Isometrics – IFC			0	160		2026-10-28 08:00	2026-11-24 17:00							2026-10-26 08:00	2026-11-20 17:00		N
+%R	6	500	1200	101	100	CP_Phys	TT_Task	DT_FixedDrtn	TK_Complete	PRC-100	Pipe & Fittings – Purchase Order			0	80		2026-11-18 08:00	2026-12-01 17:00							2026-11-16 08:00	2026-11-27 17:00		N
+%R	7	500	1200	101	15	CP_Phys	TT_Task	DT_FixedDrtn	TK_Active	PRC-110	Pipe & Fittings – Delivery to Site	0		272	320	2026-12-01 08:00	2026-12-02 08:00		2026-12-10 08:00	2027-01-27 17:00	2026-12-10 08:00	2027-01-27 17:00	2026-12-10 08:00	2027-01-27 17:00	2026-11-30 08:00	2027-01-25 17:00	CS_MSOA	Y
+%R	8	500	1310	102	100	CP_Phys	TT_Task	DT_FixedDrtn	TK_Complete	CON-100	Site Preparation			0	120		2026-09-12 07:00	2026-09-25 18:00							2026-09-12 07:00	2026-09-25 18:00		N
+%R	9	500	1310	102	100	CP_Phys	TT_Task	DT_FixedDrtn	TK_Complete	CON-110	Equipment & Rack Foundations			0	300		2026-09-26 07:00	2026-11-03 18:00							2026-09-26 07:00	2026-10-30 18:00		N
+%R	10	500	1320	102	56	CP_Phys	TT_Task	DT_FixedDrtn	TK_Active	CON-200	Pipe Rack Erection	860		110	250		2026-11-24 07:00		2027-03-24 07:00	2027-04-05 18:00	2026-12-10 07:00	2026-12-21 18:00	2026-12-10 07:00	2026-12-21 18:00	2026-11-14 07:00	2026-12-12 18:00		N
+%R	11	500	1320	102	0	CP_Phys	TT_Task	DT_FixedDrtn	TK_NotStart	CON-210	Piping Installation	0		450	450				2027-01-28 07:00	2027-03-24 18:00	2027-01-28 07:00	2027-03-24 18:00	2027-01-28 07:00	2027-03-24 18:00	2027-01-26 07:00	2027-03-22 18:00		Y
+%R	12	500	1320	102	0	CP_Phys	TT_Task	DT_FixedDrtn	TK_NotStart	CON-220	Hydrotest & Reinstatement	0		100	100				2027-03-25 07:00	2027-04-05 18:00	2027-03-25 07:00	2027-04-05 18:00	2027-03-25 07:00	2027-04-05 18:00	2027-03-23 07:00	2027-04-02 18:00		Y
+%R	13	500	1000	101	0	CP_Phys	TT_FinMile	DT_FixedDrtn	TK_NotStart	MS-900	Mechanical Completion	0		0	0					2027-04-05 17:00		2027-04-05 17:00		2027-04-05 17:00		2027-04-02 17:00		Y
+%T	TASKPRED
+%F	task_pred_id	task_id	pred_task_id	proj_id	pred_proj_id	pred_type	lag_hr_cnt
+%R	1	2	1	500	500	PR_FS	0
+%R	2	3	2	500	500	PR_FS	0
+%R	3	4	3	500	500	PR_SS	80
+%R	4	5	4	500	500	PR_SS	80
+%R	5	6	5	500	500	PR_FF	40
+%R	6	6	3	500	500	PR_FS	0
+%R	7	7	6	500	500	PR_FS	0
+%R	8	8	1	500	500	PR_FS	40
+%R	9	9	8	500	500	PR_FS	0
+%R	10	10	9	500	500	PR_FS	0
+%R	11	10	4	500	500	PR_FS	0
+%R	12	11	10	500	500	PR_SS	100
+%R	13	11	7	500	500	PR_FS	0
+%R	14	12	11	500	500	PR_FS	0
+%R	15	13	12	500	500	PR_FS	0
+%R	16	13	5	500	500	PR_FS	0
+%E

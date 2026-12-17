@@ -11,7 +11,7 @@ const OUT_DIR = new URL("../docs/database/", import.meta.url);
 
 /** Domain groups (document order). */
 const GROUPS: Array<{ title: string; tables: string[] }> = [
-  { title: "Project management", tables: ["projects", "project_members", "project_settings", "project_calendars", "calendar_exceptions", "reporting_periods", "import_batches", "import_rows"] },
+  { title: "Project management", tables: ["projects", "project_members", "project_settings", "project_calendars", "calendar_exceptions", "reporting_periods", "import_batches", "import_rows", "p6_raw_records"] },
   { title: "Progress calculation", tables: ["progress_weighting_configs", "progress_weights"] },
   { title: "Users and security", tables: ["user_profiles", "role_permissions", "security_events"] },
   { title: "Reporting", tables: ["daily_site_records", "equipment_daily", "project_reports"] },

@@ -116,14 +116,16 @@ src/
       security/         # Phase 9: permissions (vai trò, ma trận mặc định, chống leo thang quyền), password-policy (+ lockout)
       reporting/        # Phase 8: kỳ báo cáo (daily/weekly/month-to-date), HSE (LTIFR/TRIR), equipment, automated narrative
     services/    # project-options (header từ DB), context-service, import/, export/, progress/, dashboard/, schedule/ (CPM analysis, snapshots), construction/ (đọc + ghi có kiểm tra), reporting/ (report-builder, revision + site record, params/loader)
-    sample-data/ # SAMPLE DATA sinh tất định (seeded) — luôn gắn nhãn SAMPLE DATA trên UI
+    sample-data/ # SAMPLE DATA sinh tất định (seeded) — luôn gắn nhãn SAMPLE DATA trên UI; p6-sample.ts = file P6 mẫu (XER + XML, có scheduler độc lập)
     navigation/  # Chọn project / reporting date từ URL (?project=…&date=…)
     constants/   # Thứ tự discipline, phase labels
     theme/       # Màu biểu đồ (đồng bộ với globals.css)
     types/       # Kiểu dữ liệu dùng chung (project.ts = view model, database.ts = row types của DB)
     validation/  # Quy tắc toàn vẹn dữ liệu (pure) dùng trước khi ghi DB: schedule-integrity.ts + integrity-rules.ts
     seed/        # Sinh SEED DATA cho DB từ sample-data (UUID tất định) + render SQL
-    importers/   # Excel import thuần (không DB): đọc workbook, định nghĩa sheet/field, mapping, parse, import-plan (validate + diff)
+    importers/   # Import thuần (không DB): đọc workbook, định nghĩa sheet/field, mapping, parse, import-plan (validate + diff)
+      p6/        # Phase 11: xer-reader, xml-parser (an toàn, không DOCTYPE) + xml-reader, p6-calendar (clndr_data), p6-convert (P6 → sheet mẫu)
+      schedule-source.ts  # Chọn bộ đọc theo đuôi file (.xlsx / .xer / .xml)
     exporters/   # ExcelJS: 5 báo cáo export (layout template, import lại được) + báo cáo lỗi import + report-export (Daily/Weekly/Monthly)
     db/          # Kết nối DB qua interface Database; local = PGlite (.data/pglite); withUserTransaction = RLS như Supabase
     auth/        # Phase 9: Supabase Auth + stand-in cục bộ (scrypt, session token băm), current-user, auth-service, supabase-admin (server-only, service role)
@@ -135,7 +137,7 @@ supabase/
                  # supabase-stubs.sql: giả lập auth/roles của Supabase — CHỈ cho DB cục bộ & test, KHÔNG chạy trên Supabase thật
   tests/         # Test DB trên PGlite: schema, quy tắc toàn vẹn, baseline/lịch sử/audit, RLS, seed, import/export Excel
     helpers/     # harness (PGlite + stub Supabase), fixtures
-samples/p6/      # File Excel mẫu của người dùng (template trống + Sample Data) — fixture cho test import
+samples/p6/      # File Excel mẫu của người dùng (template trống + Sample Data) + OG_EPC_P6_Sample.xer/.xml (SINH TỰ ĐỘNG: npm run p6:samples) — fixture cho test import
 public/templates/ # Template trống + file mẫu cho người dùng tải
 docs/database/   # erd.md + data-dictionary.md — SINH TỰ ĐỘNG từ migration (npm run db:docs)
 scripts/         # register-ts.mjs (loader TS cho Node) + generate-seed.mts + generate-db-docs.mts
@@ -157,6 +159,7 @@ Trạng thái chọn (project, reporting date) nằm trên URL để mọi trang
 | Chỉ chạy test database (PGlite) | `npm run test:db` |
 | Sinh lại `supabase/seed.sql` | `npm run db:seed` |
 | Sinh lại ERD + Data Dictionary | `npm run db:docs` |
+| Sinh lại file P6 mẫu (XER + XML) | `npm run p6:samples` |
 | Benchmark hiệu năng (ghi docs/acceptance/performance-results.json) | `npm run perf` (PowerShell: `$env:PERF_SIZES="1000:2500"` để chọn cỡ) |
 
 Ghi chú môi trường: đường dẫn project chứa ký tự `&` nên các script gọi trực tiếp `node node_modules/...` thay vì shim `.bin` của Windows. Next.js 16 không còn `next lint` — dùng ESLint flat config (`eslint.config.mjs`).
@@ -180,6 +183,15 @@ Quy ước Schedule Analysis & CPM (Phase 6):
 - Luôn hiển thị phân biệt P6 Critical Flag / P6 TF / Website flag. Không tuyên bố tương đương P6: chỉ nói "khớp giá trị P6 đã import của schedule này" khi đối chiếu khớp 100% và mạng hợp lệ; luôn liệt kê tính năng chưa hỗ trợ (giờ, constraints, LOE, Actual Dates option…).
 - Ngoại lệ logic (logic_exceptions) chỉ Admin / Planning Manager duyệt; khóa theo mã nghiệp vụ (rule + activity + related) nên giữ qua các lần import.
 - Mỗi lần import commit tự lưu một schedule version (schedule_snapshots, append-only); có thể lưu thủ công; so sánh hai version hoặc version với schedule hiện tại.
+
+Quy ước Primavera P6 Import (Phase 11):
+- File .xer / .xml đi cùng luồng import Excel: `convertP6` chuyển P6 thành các sheet mẫu (01_Activities (P6), 02_Relationships (P6), 04_WBS (P6), 05_Milestones (P6)) rồi validate / preview / commit như Excel. Mapping cột của sheet P6 do server tự tính (`p6Selections`), client chỉ chọn loại sheet. File nhiều project → chọn `p6Project` (mặc định project đầu + WARNING).
+- Mọi chuyển đổi là WARNING (P6_*): giờ → ngày theo hours/day của calendar activity (lag theo calendar predecessor), bỏ giờ trong ngày, finish 00:00 = hết ngày trước, Current = Actual/Early (XER), Critical Flag (P6) suy từ TF ≤ critical_drtn_hr_cnt hoặc driving path, constraint không áp dụng, milestone một ngày. BL Start/Finish = P6 Planned CHỈ ở Initial Import; mode khác không có cột BL (không bao giờ xóa trắng giá trị bằng cột format không có, vd. Actual Duration của XER).
+- Raw: chỉ các bảng dùng tới (PROJECT, CALENDAR, PROJWBS, TASK, TASKPRED / XML Project, Calendar, WBS, Activity, Relationship) của project được chọn → `p6_raw_records` (append-only, record_key); hash SHA-256 của cả file ở import_batches.file_hash; source_type P6_XER / P6_XML. Không lưu bảng khác (resource, cost…).
+- Calendar P6 → project_calendars (work_week, hours_per_day, p6_calendar_id) + calendar_exceptions (holiday + working exception), đồng bộ theo file. CPM website dùng cả working exception (`WorkCalendar.workingDays`); progress engine chỉ dùng work week + holiday.
+- P6 chỉ cho 1 relationship giữa 2 activity (như ràng buộc DB) → trùng cặp là ERROR.
+- Upload: trình duyệt nén gzip file P6 (`CompressionStream`) để vượt giới hạn 4,5 MB của Vercel; server giải nén với giới hạn 150 MB (`readUpload`). XML parser từ chối DOCTYPE/ENTITY, giới hạn độ sâu.
+- File mẫu SAMPLE (`p6-sample.ts`) có scheduler độc lập; test DB `supabase/tests/p6-import.test.ts` yêu cầu CPM website khớp 100 % giá trị P6 của file mẫu — đổi CPM / calendar / chuyển đổi phải giữ test này.
 
 Quy ước Testing / Performance / Deployment (Phase 10):
 - DB: có `DATABASE_URL` → `src/lib/db/postgres-database.ts` (node-postgres, server-only, parse kiểu giống PGlite: numeric = string, date = Date, int8 an toàn = number); không có → PGlite cục bộ (bị từ chối ở production trừ khi ALLOW_LOCAL_DB=true). Auth cục bộ không chạy cùng DATABASE_URL. Test `supabase/tests/postgres-adapter.test.ts` so kết quả service giữa PGlite và pg (qua pglite-socket).
@@ -274,7 +286,7 @@ Quy ước Progress Calculation Engine (Phase 4):
 | 8 ✅ | Automated Project Reporting: Daily / Weekly / Monthly từ dữ liệu đã xác nhận, automated narrative có bằng chứng, revision Prepared / Reviewed / Approved, daily site record (HSE / equipment), export Excel / PDF / bản in (người dùng đổi thứ tự) |
 | 9 ✅ | User Management & System Security: Supabase Auth (login / logout / password reset / sessions) + stand-in cục bộ, 8 vai trò + Super Admin, 8 permission cấu hình được, RLS theo project, kiểm tra quyền ở server cho mọi thao tác ghi / export, audit log + security events (người dùng đổi thứ tự) |
 | 10 ✅ | System Testing, Performance & Deployment: test nghiệm thu chức năng / data validation / bảo mật, benchmark 1k–10k activity, adapter PostgreSQL (pg) cho Supabase, security headers, hướng dẫn GitHub + Supabase + Vercel, phương án backup, báo cáo nghiệm thu (người dùng đổi thứ tự) |
-| 11 | Tích hợp Primavera P6 (XER/XML), lưu raw, không ghi đè baseline |
+| 11 ✅ | Tích hợp Primavera P6: import XER / XML qua cùng luồng validate → preview → commit, lưu raw các bảng dùng tới + hash file, calendar P6 (kể cả working exception) cho CPM website, file mẫu XER/XML, nén gzip khi upload |
 | 12 | Material Readiness, Risk Register; import Excel cho quantities / manpower / site records |
 
 ## 10. Quy ước chung

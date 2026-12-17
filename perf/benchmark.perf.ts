@@ -2,7 +2,8 @@
  * Performance benchmark on SYNTHETIC SAMPLE schedules (1,000 / 5,000 / 10,000 activities,
  * up to 50,000 relationships) through the real services on a fresh in-memory PostgreSQL (PGlite):
  * Excel read, validation + diff, import commit, weighting, progress engine, dashboard
- * (S-curve, histogram, breakdowns), CPM analysis, weekly report and Excel export.
+ * (S-curve, histogram, breakdowns), CPM analysis, weekly report, Excel export, and the same schedule
+ * imported from a Primavera P6 XER file (Phase 11).
  *
  * Usage: npm run perf   (PERF_SIZES="1000:2500,5000:12500,10000:50000" to choose sizes)
  * Writes docs/acceptance/performance-results.json.
@@ -17,7 +18,8 @@ import { calculateProgress } from "@/lib/services/progress/progress-service";
 import { approveConfig, createDraftConfig } from "@/lib/services/progress/weighting-service";
 import { buildReport } from "@/lib/services/reporting/report-builder";
 import { getScheduleAnalysis } from "@/lib/services/schedule/schedule-analysis-service";
-import { buildSyntheticSchedule, syntheticSpanDays, syntheticWorkbook } from "@/lib/sample-data/synthetic-schedule";
+import { buildSyntheticSchedule, syntheticSpanDays, syntheticWorkbook, syntheticXer } from "@/lib/sample-data/synthetic-schedule";
+import { gzipSync } from "node:zlib";
 import { expect, it } from "vitest";
 import { createTestDb } from "../supabase/tests/helpers/harness";
 
@@ -98,6 +100,28 @@ async function run(nAct: number, nRel: number): Promise<Result> {
   const [file, tExport] = await timed(() => exportReport(db, user, project.id, "activities", null));
   ms.excelExport = tExport;
 
+  // Primavera P6 XER of the same schedule into a second project (read + convert, validate, commit).
+  const xer = new TextEncoder().encode(syntheticXer(schedule, code, DATA_DATE));
+  const p6Project = await createProject(db, user, { code: `${code}-XER`, name: `${code} XER`, startDate: "2026-01-01", plannedFinishDate: "2029-12-31" });
+  const [p6Info, tP6Read] = await timed(() => inspectFile(`${code}.xer`, xer));
+  ms.p6XerRead = tP6Read;
+  const p6Request: ImportRequest = {
+    projectId: p6Project.id,
+    dataDate: DATA_DATE,
+    mode: "INITIAL_IMPORT",
+    fileName: `${code}.xer`,
+    selections: p6Info.sheets.filter((s) => s.detectedType).map((s) => ({ sheetName: s.name, type: s.detectedType!, mapping: s.mapping! })),
+    p6Project: code,
+  };
+  const [p6Preview, tP6Preview] = await timed(() => previewImport(db, user, p6Request, xer));
+  ms.p6ValidateAndDiff = tP6Preview;
+  if (!p6Preview.canCommit) throw new Error(`Synthetic XER not importable: ${JSON.stringify(p6Preview.issues.filter((i) => i.severity === "ERROR").slice(0, 5))}`);
+  const [p6Commit, tP6Commit] = await timed(() => commitImport(db, user, p6Request, xer, p6Preview.stateToken));
+  ms.p6ImportCommit = tP6Commit;
+  if (!p6Commit.ok) throw new Error(p6Commit.message);
+  ms.p6ImportTotal = ms.p6XerRead + ms.p6ValidateAndDiff + ms.p6ImportCommit;
+  const p6Counts = (await pg.query<{ a: number; raw: number }>("select (select count(*)::int from public.activities where project_id = $1) a, (select count(*)::int from public.p6_raw_records where project_id = $1) raw", [p6Project.id])).rows[0]!;
+
   const counts = (await pg.query<{ a: number; r: number }>("select (select count(*)::int from public.activities where project_id = $1) a, (select count(*)::int from public.activity_relationships where project_id = $1) r", [project.id])).rows[0]!;
   await pg.close();
   return {
@@ -115,6 +139,10 @@ async function run(nAct: number, nRel: number): Promise<Result> {
       longestPathLength: cpm.longestPath.length,
       dataDate: DATA_DATE,
       exportKB: Math.round(file.bytes.length / 1024),
+      xerKB: Math.round(xer.length / 1024),
+      xerGzipKB: Math.round(gzipSync(xer).length / 1024),
+      p6ImportedActivities: p6Counts.a,
+      p6RawRecords: p6Counts.raw,
     },
   };
 }
@@ -127,7 +155,7 @@ for (const [a, r] of SIZES) {
   results.push(res);
   console.log(JSON.stringify(res.ms), JSON.stringify(res.checks));
   // The measured work must be real: everything imported, progress between 0 and 100 %, a critical path.
-  expect(res.checks).toMatchObject({ importedActivities: a, importedRelationships: r, cpmMessage: null });
+  expect(res.checks).toMatchObject({ importedActivities: a, importedRelationships: r, cpmMessage: null, p6ImportedActivities: a });
   expect(res.checks.overallActualPct as number).toBeGreaterThan(0);
   expect(res.checks.overallActualPct as number).toBeLessThan(100);
   expect(res.checks.longestPathLength as number).toBeGreaterThan(0);

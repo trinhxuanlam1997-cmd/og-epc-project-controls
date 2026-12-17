@@ -1,10 +1,14 @@
 /**
- * Excel import orchestration: inspect → preview (validate + diff, nothing written) → commit
- * (re-validated, one transaction, batch history). Runs under the user's RLS identity.
+ * Schedule import orchestration (Excel .xlsx or Primavera P6 .xer / .xml): inspect → preview
+ * (validate + diff, nothing written) → commit (re-validated, one transaction, batch history).
+ * Runs under the user's RLS identity. A P6 file is converted into the template sheets first.
  */
 import { createHash } from "node:crypto";
 import { withUserTransaction, type AppUser, type Database, type Queryable } from "@/lib/db";
 import { readWorkbook, type WorkbookData } from "@/lib/importers/excel-reader";
+import { convertP6, type P6Conversion, type P6ProjectSummary } from "@/lib/importers/p6/p6-convert";
+import type { P6Data } from "@/lib/importers/p6/p6-types";
+import { fileKindOf, p6Selections, readP6, readScheduleSource, type ScheduleFileKind } from "@/lib/importers/schedule-source";
 import { buildImportPlan, importTargetOf, type ImportPlanResult } from "@/lib/importers/import-plan";
 import { inspectWorkbook, parseSelectedSheets, suggestDataDate, type SheetInfo, type SheetSelection } from "@/lib/importers/import-pipeline";
 import type { ImportIssue, ImportMode } from "@/lib/importers/import-types";
@@ -12,6 +16,7 @@ import type { IsoDate } from "@/lib/types/project";
 import { IMPORT_MODES } from "@/lib/importers/import-types";
 import { captureSnapshot } from "../schedule/snapshot-service";
 import { writeImportPlan, type WriteCounts } from "./import-writer";
+import { p6CalendarIssues, writeP6Extras, type P6WriteCounts } from "./p6-writer";
 import { loadExistingState, scheduleStateToken } from "./schedule-state-repository";
 
 export interface ImportRequest {
@@ -23,6 +28,8 @@ export interface ImportRequest {
   selectedDeletions?: { activities?: string[]; relationships?: string[] };
   /** P6 baseline the BL columns were taken from (e.g. "BL1"), recorded on the batch. */
   baselineSource?: string | null;
+  /** P6 project ID to import when the P6 file holds several projects. */
+  p6Project?: string | null;
   notes?: string | null;
 }
 
@@ -32,6 +39,15 @@ export interface InspectResult {
   fileHash: string;
   sheets: SheetInfo[];
   suggestedDataDate: IsoDate | null;
+  fileKind: ScheduleFileKind;
+  /** P6 files: projects in the file, the selected one, calendars and conversion notes. */
+  p6: {
+    format: "XER" | "XML";
+    projects: P6ProjectSummary[];
+    project: P6ProjectSummary;
+    calendars: Array<{ code: string; workWeek: number[]; hoursPerDay: number; holidays: number; workingExceptions: number }>;
+    notes: ImportIssue[];
+  } | null;
 }
 
 export interface PreviewResult extends ImportPlanResult {
@@ -40,7 +56,7 @@ export interface PreviewResult extends ImportPlanResult {
 }
 
 export type CommitResult =
-  | { ok: true; batchId: string; counts: WriteCounts; summary: ImportPlanResult["summary"] }
+  | { ok: true; batchId: string; counts: WriteCounts & Partial<P6WriteCounts>; summary: ImportPlanResult["summary"] }
   | { ok: false; batchId: string | null; reason: "VALIDATION" | "STALE" | "FAILED"; message: string; issues: ImportIssue[] };
 
 export class StaleImportError extends Error {}
@@ -49,15 +65,60 @@ export function sha256(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-export async function inspectFile(fileName: string, bytes: Uint8Array): Promise<InspectResult> {
-  const workbook = await readWorkbook(bytes);
-  const sheets = inspectWorkbook(workbook);
-  return { fileName, fileSize: bytes.byteLength, fileHash: sha256(bytes), sheets, suggestedDataDate: suggestDataDate(workbook, sheets) };
+export async function inspectFile(fileName: string, bytes: Uint8Array, p6Project: string | null = null): Promise<InspectResult> {
+  const source = await readScheduleSource(fileName, bytes, { p6Project, rootWbsCode: "", mode: "INITIAL_IMPORT" });
+  const sheets = inspectWorkbook(source.workbook);
+  const p6 = source.p6;
+  return {
+    fileName,
+    fileSize: bytes.byteLength,
+    fileHash: sha256(bytes),
+    sheets,
+    suggestedDataDate: p6 ? p6.dataDate : suggestDataDate(source.workbook, sheets),
+    fileKind: source.kind,
+    p6: p6
+      ? {
+          format: p6.format,
+          projects: p6.projects,
+          project: p6.project,
+          calendars: p6.calendars.map((c) => ({ code: c.code, workWeek: c.workWeek, hoursPerDay: c.hoursPerDay, holidays: c.nonWorkingDates.length, workingExceptions: c.workingDates.length })),
+          notes: p6.issues.filter((i) => i.row === null),
+        }
+      : null,
+  };
 }
 
-async function planFor(tx: Queryable, request: ImportRequest, workbook: WorkbookData, fileHash: string): Promise<ImportPlanResult> {
+/** File read once per request, outside the transaction (P6 conversion needs the project, inside). */
+interface LoadedFile {
+  kind: ScheduleFileKind;
+  workbook: WorkbookData | null;
+  p6Data: P6Data | null;
+}
+
+async function loadFile(fileName: string, bytes: Uint8Array): Promise<LoadedFile> {
+  const kind = fileKindOf(fileName) ?? "EXCEL";
+  if (kind === "EXCEL") return { kind, workbook: await readWorkbook(bytes), p6Data: null };
+  return { kind, workbook: null, p6Data: readP6(kind, bytes) };
+}
+
+interface PlannedImport {
+  result: ImportPlanResult;
+  p6: P6Conversion | null;
+}
+
+async function planFor(tx: Queryable, request: ImportRequest, file: LoadedFile, fileHash: string): Promise<PlannedImport> {
   const existing = await loadExistingState(tx, request.projectId);
-  const parsed = parseSelectedSheets(workbook, request.selections, request.mode);
+  let workbook = file.workbook;
+  let selections = request.selections;
+  let p6: P6Conversion | null = null;
+  if (file.p6Data) {
+    const roots = existing.wbs.filter((w) => w.parentCode === null);
+    const root = roots.find((w) => w.code === existing.projectCode) ?? roots[0];
+    p6 = convertP6(file.p6Data, { projectCode: request.p6Project ?? null, rootWbsCode: root?.code ?? existing.projectCode, mode: request.mode });
+    workbook = p6.workbook;
+    selections = p6Selections(workbook, request.selections);
+  }
+  const parsed = parseSelectedSheets(workbook!, selections, request.mode);
   const result = buildImportPlan({
     mode: request.mode,
     dataDate: request.dataDate,
@@ -66,19 +127,24 @@ async function planFor(tx: Queryable, request: ImportRequest, workbook: Workbook
     sheets: parsed.sheets,
     selectedDeletions: request.selectedDeletions,
   });
-  if (parsed.issues.length === 0) return result;
-  const issues = [...parsed.issues, ...result.issues];
+  const extra = [...(p6 ? [...p6.issues, ...p6CalendarIssues(p6, existing)] : []), ...parsed.issues];
+  if (extra.length === 0) return { result, p6 };
+  const issues = [...extra, ...result.issues];
   const errors = issues.filter((i) => i.severity === "ERROR").length;
-  return { ...result, issues, canCommit: false, summary: { ...result.summary, errorCount: errors } };
+  const warnings = issues.length - errors;
+  return {
+    result: { ...result, issues, canCommit: result.canCommit && errors === 0, summary: { ...result.summary, errorCount: errors, warningCount: warnings } },
+    p6,
+  };
 }
 
 /** Validates and compares the file with the project. Writes nothing. */
 export async function previewImport(db: Database, user: AppUser, request: ImportRequest, bytes: Uint8Array): Promise<PreviewResult> {
-  const workbook = await readWorkbook(bytes);
+  const file = await loadFile(request.fileName, bytes);
   const fileHash = sha256(bytes);
   return withUserTransaction(db, user, async (tx) => {
     const stateToken = await scheduleStateToken(tx, request.projectId);
-    const result = await planFor(tx, request, workbook, fileHash);
+    const { result } = await planFor(tx, request, file, fileHash);
     return { ...result, fileHash, stateToken };
   });
 }
@@ -97,15 +163,18 @@ export async function commitImport(
   bytes: Uint8Array,
   stateToken: string,
 ): Promise<CommitResult> {
-  const workbook = await readWorkbook(bytes);
+  const file = await loadFile(request.fileName, bytes);
   const fileHash = sha256(bytes);
+  const sourceType = file.kind;
   let lastPlan: ImportPlanResult | null = null;
+  let p6Info: Record<string, unknown> | null = null;
   const metadata = (extra: Record<string, unknown> = {}) => ({
     mode: request.mode,
     importedByName: user.name,
     baselineSource: request.baselineSource ?? null,
     sheets: request.selections.map((s) => ({ sheet: s.sheetName, type: s.type, mapping: s.mapping })),
     selectedDeletions: request.selectedDeletions ?? null,
+    ...(p6Info ? { p6: p6Info } : {}),
     ...extra,
   });
 
@@ -116,15 +185,16 @@ export async function commitImport(
       if (token !== stateToken) {
         throw new StaleImportError("The project schedule changed after the preview. Validate the file again before importing.");
       }
-      const result = await planFor(tx, request, workbook, fileHash);
+      const { result, p6 } = await planFor(tx, request, file, fileHash);
       lastPlan = result;
+      if (p6) p6Info = { format: p6.format, project: p6.project.code, projectName: p6.project.name, p6DataDate: p6.dataDate, calendars: p6.calendars.map((c) => c.code) };
       if (!result.canCommit) throw new ImportValidationFailed(result);
 
       const batch = await tx.query<{ id: string }>(
         `insert into public.import_batches
            (project_id, source_type, target, import_mode, file_name, file_hash, file_size_bytes, data_date, status,
             total_rows, valid_rows, error_count, warning_count, notes, metadata)
-         values ($1, 'EXCEL', $2, $3, $4, $5, $6, $7, 'VALIDATED', $8, $9, 0, $10, $11, $12)
+         values ($1, $13, $2, $3, $4, $5, $6, $7, 'VALIDATED', $8, $9, 0, $10, $11, $12)
          returning id`,
         [
           request.projectId,
@@ -139,11 +209,13 @@ export async function commitImport(
           result.summary.warningCount,
           request.notes ?? null,
           JSON.stringify(metadata()),
+          sourceType,
         ],
       );
       const batchId = batch.rows[0]!.id;
       const existing = await loadExistingState(tx, request.projectId);
-      const counts = await writeImportPlan(tx, result.plan, { projectId: request.projectId, batchId, existing, issues: result.issues });
+      const planCounts = await writeImportPlan(tx, result.plan, { projectId: request.projectId, batchId, existing, issues: result.issues });
+      const counts: WriteCounts & Partial<P6WriteCounts> = p6 ? { ...planCounts, ...(await writeP6Extras(tx, { projectId: request.projectId, batchId, conversion: p6 })) } : planCounts;
       await tx.query("select app.advance_project_data_date($1, $2)", [request.projectId, request.dataDate]);
       // Keep this schedule as a version for comparison (Phase 6).
       const modeLabel = IMPORT_MODES.find((m) => m.mode === request.mode)?.label ?? request.mode;
@@ -170,7 +242,7 @@ export async function commitImport(
         : (error as Error).message;
     const issues = plan?.issues ?? [];
     let batchId: string | null = null;
-    if (reason !== "STALE") batchId = await recordFailedBatch(db, user, request, bytes, fileHash, message, plan, metadata()).catch(() => null);
+    if (reason !== "STALE") batchId = await recordFailedBatch(db, user, request, sourceType, bytes, fileHash, message, plan, metadata()).catch(() => null);
     return { ok: false, batchId, reason, message, issues };
   }
 }
@@ -186,6 +258,7 @@ async function recordFailedBatch(
   db: Database,
   user: AppUser,
   request: ImportRequest,
+  sourceType: ScheduleFileKind,
   bytes: Uint8Array,
   fileHash: string,
   message: string,
@@ -197,7 +270,7 @@ async function recordFailedBatch(
       `insert into public.import_batches
          (project_id, source_type, target, import_mode, file_name, file_hash, file_size_bytes, data_date, status,
           total_rows, valid_rows, error_count, warning_count, error_message, validation_report, metadata, completed_at)
-       values ($1, 'EXCEL', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())
+       values ($1, $16, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())
        returning id`,
       [
         request.projectId,
@@ -215,6 +288,7 @@ async function recordFailedBatch(
         message,
         plan ? JSON.stringify({ summary: plan.summary, issues: plan.issues.slice(0, MAX_REPORTED_ISSUES) }) : null,
         JSON.stringify(metadata),
+        sourceType,
       ],
     );
     return r.rows[0]?.id ?? null;

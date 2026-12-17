@@ -12,8 +12,9 @@ export const maxDuration = 300;
 export async function POST(request: Request) {
   try {
     const form = await request.formData();
-    const { bytes } = await readUpload(form);
-    const importRequest = parseImportRequest(readJsonField(form, "request"));
+    const { fileName, bytes } = await readUpload(form);
+    // The file kind (Excel / P6) and recorded name come from the uploaded file itself.
+    const importRequest = { ...parseImportRequest(readJsonField(form, "request")), fileName };
     const db = await getDatabase();
     const user = await getCurrentUser();
     await requireAccess(db, user, importRequest.projectId, "importSchedule", "import preview");

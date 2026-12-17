@@ -111,7 +111,7 @@ Khuyến nghị: GitHub → Settings → Branches → bảo vệ nhánh `main` (
    ```
 
    CLI v3 mặc định nhắm vào stack cục bộ (Docker): **bắt buộc `--remote`** để đẩy lên project đã link.
-   Bản `--dry-run` liệt kê 23 migration (`20261211000100_foundation.sql` … `20261220000100_api_role_grants.sql`)
+   Bản `--dry-run` liệt kê 24 migration (`20261211000100_foundation.sql` … `20261221000100_p6_import.sql`)
    mà không ghi gì; lệnh thật hỏi xác nhận → chọn **Yes** (phím mũi tên rồi Enter).
    `20261220000100_api_role_grants.sql` là bắt buộc: project Supabase mới không còn tự cấp quyền bảng
    cho `authenticated`; thiếu nó app không đọc được dự án nào.

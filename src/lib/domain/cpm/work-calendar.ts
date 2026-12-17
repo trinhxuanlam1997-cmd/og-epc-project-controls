@@ -14,6 +14,8 @@ export interface WorkCalendar {
   /** Working weekdays, 0 = Sunday … 6 = Saturday. */
   workWeek: readonly number[];
   holidays: ReadonlySet<IsoDate>;
+  /** Working exceptions: dates worked although the work week (or a holiday) says otherwise (P6). */
+  workingDays?: ReadonlySet<IsoDate>;
 }
 
 export const CALENDAR_24H: WorkCalendar = { code: "24H", workWeek: [0, 1, 2, 3, 4, 5, 6], holidays: new Set() };
@@ -25,6 +27,7 @@ function weekday(d: IsoDate): number {
 }
 
 export function isWorkingDay(cal: WorkCalendar, d: IsoDate): boolean {
+  if (cal.workingDays?.has(d)) return true;
   return cal.workWeek.includes(weekday(d)) && !cal.holidays.has(d);
 }
 
@@ -92,7 +95,7 @@ function workBetweenSlow(cal: WorkCalendar, a: IsoDate, b: IsoDate): number {
   const [from, to] = sign > 0 ? [a, b] : [b, a];
   let count = 0;
   for (let d = from; compareDates(d, to) < 0; d = addDays(d, 1)) if (isWorkingDay(cal, d)) count++;
-  return sign * count;
+  return count === 0 ? 0 : sign * count;
 }
 
 // ---- Indexed calendar ------------------------------------------------------------------------
@@ -139,7 +142,12 @@ function cumulative(cal: WorkCalendar): Int32Array {
       const i = dayIndex(h);
       if (Number.isInteger(i) && i >= 0 && i < SPAN) holidays.add(i);
     }
-    for (let i = 0; i < SPAN; i++) cum[i + 1] = cum[i]! + (work[(firstWeekday + i) % 7] && !holidays.has(i) ? 1 : 0);
+    const extra = new Set<number>();
+    for (const w of cal.workingDays ?? []) {
+      const i = dayIndex(w);
+      if (Number.isInteger(i) && i >= 0 && i < SPAN) extra.add(i);
+    }
+    for (let i = 0; i < SPAN; i++) cum[i + 1] = cum[i]! + ((work[(firstWeekday + i) % 7] && !holidays.has(i)) || extra.has(i) ? 1 : 0);
     indexes.set(cal, cum);
   }
   return cum;

@@ -1,4 +1,5 @@
 /** Helpers for API route handlers: uniform JSON errors, file upload, xlsx download. */
+import { gunzipSync } from "node:zlib";
 import { WorkbookReadError, MAX_FILE_BYTES } from "@/lib/importers/excel-reader";
 import { ProjectNotFoundError } from "@/lib/services/import/schedule-state-repository";
 import { BadRequestError } from "@/lib/services/import/request-validation";
@@ -45,15 +46,36 @@ export function handleError(error: unknown): Response {
   return jsonError(500, "Unexpected server error. No data was changed.");
 }
 
+/** Largest Primavera P6 file (.xer / .xml) after decompression. */
+export const MAX_P6_BYTES = 150 * 1024 * 1024;
+
+/**
+ * Reads the uploaded schedule file: Excel (.xlsx) or Primavera P6 (.xer / .xml). P6 files may be
+ * sent gzip-compressed by the browser (text compresses ~10×, which keeps large schedules under the
+ * hosting request limit); they are decompressed here with a hard output limit (no gzip bomb). The
+ * file hash is computed on the original (decompressed) bytes.
+ */
 export async function readUpload(form: FormData): Promise<{ fileName: string; bytes: Uint8Array }> {
   const file = form.get("file");
-  if (!(file instanceof File)) throw new BadRequestError("Upload an Excel file (.xlsx).");
+  if (!(file instanceof File)) throw new BadRequestError("Upload an Excel workbook (.xlsx) or a Primavera P6 export (.xer / .xml).");
   if (file.size > MAX_FILE_BYTES) throw new BadRequestError(`The file is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB.`);
   // Keep the base name only (no client path), bounded length, no control characters.
   const fileName = (file.name.split(/[\\/]/).pop() ?? "").replace(/[\u0000-\u001f\u007f]/g, "").trim();
-  if (!/\.xlsx$/i.test(fileName)) throw new BadRequestError("Only .xlsx files are supported.");
+  if (!/\.(xlsx|xer|xml)$/i.test(fileName)) throw new BadRequestError("Only Excel (.xlsx) and Primavera P6 (.xer, .xml) files are supported.");
   if (fileName.length > 255) throw new BadRequestError("The file name is longer than 255 characters.");
-  return { fileName, bytes: new Uint8Array(await file.arrayBuffer()) };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const gzip = bytes.byteLength >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+  if (!gzip) return { fileName, bytes };
+  if (/\.xlsx$/i.test(fileName)) throw new BadRequestError("The file is not an Excel .xlsx workbook.");
+  try {
+    const out = gunzipSync(bytes, { maxOutputLength: MAX_P6_BYTES });
+    return { fileName, bytes: new Uint8Array(out.buffer, out.byteOffset, out.byteLength) };
+  } catch (error) {
+    if ((error as { code?: string }).code === "ERR_BUFFER_TOO_LARGE" || error instanceof RangeError) {
+      throw new BadRequestError(`The P6 file is larger than ${MAX_P6_BYTES / 1024 / 1024} MB.`);
+    }
+    throw new BadRequestError("The compressed upload could not be read. Upload the file again.");
+  }
 }
 
 export function readJsonField(form: FormData, name: string): unknown {

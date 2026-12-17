@@ -51,16 +51,22 @@ describe("logic validation", () => {
         la("P2"), la("S2", { status: "IN_PROGRESS", actualStart: "2026-01-05" }),
         la("P3", { status: "IN_PROGRESS", actualStart: "2026-01-02" }), la("S3", { status: "COMPLETED", actualStart: "2026-01-02", actualFinish: "2026-01-06" }),
         la("P4", { status: "COMPLETED", actualStart: "2026-01-01", actualFinish: "2026-01-02" }), la("S4", { status: "IN_PROGRESS", actualStart: "2026-01-05" }),
+        // A start milestone is at the start of its day: an FS successor may start the same day; a
+        // finish milestone is at the end of its day.
+        la("M5", { type: "START_MILESTONE", status: "COMPLETED", actualStart: "2026-01-05", actualFinish: "2026-01-05" }), la("S5", { status: "IN_PROGRESS", actualStart: "2026-01-05" }),
+        la("M6", { type: "FINISH_MILESTONE", status: "COMPLETED", actualStart: "2026-01-05", actualFinish: "2026-01-05" }), la("S6", { status: "IN_PROGRESS", actualStart: "2026-01-05" }),
       ],
       [
         { predecessor: "P1", successor: "S1", type: "FS", lag: 0 },
         { predecessor: "P2", successor: "S2", type: "SS", lag: 0 },
         { predecessor: "P3", successor: "S3", type: "FF", lag: 0 },
         { predecessor: "P4", successor: "S4", type: "FS", lag: 0 },
+        { predecessor: "M5", successor: "S5", type: "FS", lag: 0 },
+        { predecessor: "M6", successor: "S6", type: "FS", lag: 0 },
       ],
       { excessiveLagDays: 10 },
     );
-    expect(r.findings.filter((f) => f.rule === "OUT_OF_SEQUENCE").map((f) => f.activityId)).toEqual(["S1", "S2", "S3"]);
+    expect(r.findings.filter((f) => f.rule === "OUT_OF_SEQUENCE").map((f) => f.activityId)).toEqual(["S1", "S2", "S3", "S6"]);
   });
 
   it("approved exceptions are kept but not counted", () => {
